@@ -13,7 +13,7 @@ function SignIn() {
     const { error: signInError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/dashboard`,
+        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}dashboard`,
         queryParams: {
           prompt: 'select_account',
         },
@@ -173,7 +173,7 @@ function Dashboard({ session, onSignOut }) {
   async function copyProfileLink() {
     if (!profile || profile.slug !== previewSlug) return
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/u/${previewSlug}`)
+      await navigator.clipboard.writeText(`${window.location.origin}${import.meta.env.BASE_URL}u/${previewSlug}`)
       setLinkCopied(true)
     } catch {
       setError('Copy was blocked by the browser. Select the profile URL and copy it manually.')
@@ -236,8 +236,8 @@ function Dashboard({ session, onSignOut }) {
             <div className="public-link">
               <span className="public-link-label">Your profile URL</span>
               <div className="public-link-row">
-                <a href={`/u/${previewSlug}`} target="_blank" rel="noopener noreferrer">
-                  {window.location.origin}/u/{previewSlug}
+                <a href={`${import.meta.env.BASE_URL}u/${previewSlug}`} target="_blank" rel="noopener noreferrer">
+                  {window.location.origin}{import.meta.env.BASE_URL}u/{previewSlug}
                 </a>
                 <button type="button" className="copy-link-button" onClick={copyProfileLink} disabled={!profile || profile.slug !== previewSlug}>
                   {linkCopied ? 'Copied' : 'Copy link'}
@@ -1041,7 +1041,7 @@ export default function App() {
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession)
-      if (event === 'SIGNED_IN' && window.location.pathname === '/signin') {
+      if (event === 'SIGNED_IN' && window.location.pathname === `${import.meta.env.BASE_URL}signin`) {
         navigate('/dashboard', { replace: true })
       }
     })
