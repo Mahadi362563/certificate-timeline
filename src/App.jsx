@@ -1,0 +1,1072 @@
+import { useEffect, useState } from 'react'
+import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { supabase } from './supabaseClient'
+
+function SignIn() {
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function signInWithGoogle() {
+    setLoading(true)
+    setError('')
+
+    const { error: signInError } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}dashboard`,
+        queryParams: {
+          prompt: 'select_account',
+        },
+      },
+    })
+
+    if (signInError) {
+      setError(signInError.message)
+      setLoading(false)
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <h1>Certificate Timeline</h1>
+        <p>Sign in to start building your public learning timeline.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="button" onClick={signInWithGoogle} disabled={loading}>
+          {loading ? 'Opening Google…' : 'Continue with Google'}
+        </button>
+      </section>
+    </main>
+  )
+}
+
+function ProtectedRoute({ session, children }) {
+  if (session === null) return <Navigate to="/signin" replace />
+  if (session === undefined) return <main className="status-page">Loading…</main>
+  return children
+}
+
+function Dashboard({ session, onSignOut }) {
+  const [profile, setProfile] = useState(undefined)
+  const [displayName, setDisplayName] = useState('')
+  const [slug, setSlug] = useState('')
+  const [slugEdited, setSlugEdited] = useState(false)
+  const [headline, setHeadline] = useState('')
+  const [bio, setBio] = useState('')
+  const [avatarUrl, setAvatarUrl] = useState('')
+  const [isPublic, setIsPublic] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
+
+  useEffect(() => {
+    async function loadProfile() {
+      const { data, error: loadError } = await supabase
+        .from('profiles')
+        .select('id, slug, display_name, headline, bio, avatar_url, is_public')
+        .eq('id', session.user.id)
+        .maybeSingle()
+
+      if (loadError) {
+        setError(loadError.message)
+        setProfile(null)
+        return
+      }
+
+      setProfile(data)
+      if (data) {
+        setDisplayName(data.display_name || '')
+        setSlug(data.slug || '')
+        setSlugEdited(true)
+        setHeadline(data.headline || '')
+        setBio(data.bio || '')
+        setAvatarUrl(data.avatar_url || '')
+        setIsPublic(data.is_public)
+      }
+    }
+
+    loadProfile()
+  }, [session.user.id])
+
+  function normalizeSlug(value) {
+    return value
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '-')
+      .replace(/-{2,}/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 30)
+      .replace(/-+$/g, '')
+  }
+
+  function makeSlug(value) {
+    const generated = normalizeSlug(value)
+    return generated.length >= 3
+      ? generated
+      : `learner-${session.user.id.slice(0, 6)}`
+  }
+
+  function isSafeWebUrl(value) {
+    if (!value) return true
+    try {
+      const url = new URL(value)
+      return url.protocol === 'http:' || url.protocol === 'https:'
+    } catch {
+      return false
+    }
+  }
+
+  async function saveProfile(event) {
+    event.preventDefault()
+    setError('')
+    setSaved(false)
+
+    if (!displayName.trim()) {
+      setError('Display name is required.')
+      return
+    }
+
+    const profileSlug = normalizeSlug(slug || makeSlug(displayName))
+    if (!/^[a-z0-9-]{3,30}$/.test(profileSlug)) {
+      setError('The profile URL name must use 3–30 lowercase letters, numbers, or hyphens.')
+      return
+    }
+
+    if (!isSafeWebUrl(avatarUrl)) {
+      setError('Avatar URL must start with http:// or https://.')
+      return
+    }
+
+    setLoading(true)
+
+    const profileData = {
+      id: session.user.id,
+      slug: profileSlug,
+      display_name: displayName.trim(),
+      headline: headline.trim() || null,
+      bio: bio.trim() || null,
+      avatar_url: avatarUrl.trim() || null,
+      is_public: isPublic,
+    }
+
+    const { data, error: saveError } = await supabase
+      .from('profiles')
+      .upsert(profileData)
+      .select()
+      .single()
+
+    setLoading(false)
+
+    if (saveError) {
+      setError(saveError.message)
+      return
+    }
+
+    setProfile(data)
+    setSlug(profileSlug)
+    setSlugEdited(true)
+    setSaved(true)
+  }
+
+  const previewSlug = slug || makeSlug(displayName)
+
+  async function copyProfileLink() {
+    if (!profile || profile.slug !== previewSlug) return
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${import.meta.env.BASE_URL}u/${previewSlug}`)
+      setLinkCopied(true)
+    } catch {
+      setError('Copy was blocked by the browser. Select the profile URL and copy it manually.')
+    }
+  }
+
+  if (profile === undefined) {
+    return <main className="status-page">Loading your profile…</main>
+  }
+
+  return (
+    <main className="dashboard-page">
+      <header className="dashboard-header">
+        <div>
+          <h1>Dashboard</h1>
+          <p>{session.user.email}</p>
+        </div>
+        <button type="button" className="secondary-button" onClick={onSignOut}>Sign out</button>
+      </header>
+
+      <section className="profile-card">
+        <h2>{profile ? 'Edit profile' : 'Create your profile'}</h2>
+
+        <form className="profile-form" onSubmit={saveProfile}>
+          <label>
+            Display name
+            <input
+              type="text"
+              value={displayName}
+              onChange={(event) => {
+                const value = event.target.value
+                setDisplayName(value)
+                if (!slugEdited) {
+                  setSlug(makeSlug(value))
+                  setLinkCopied(false)
+                }
+              }}
+              maxLength={80}
+              required
+            />
+          </label>
+
+          <label>
+            Custom URL name (optional)
+            <input
+              type="text"
+              value={slug}
+              onChange={(event) => {
+                setSlugEdited(true)
+                setSlug(normalizeSlug(event.target.value))
+                setLinkCopied(false)
+              }}
+              maxLength={30}
+              pattern={"[a-z0-9\\-]{3,30}"}
+            />
+          </label>
+          <p className="field-help">Leave blank to create this from your display name. You can change it later.</p>
+
+          {previewSlug && (
+            <div className="public-link">
+              <span className="public-link-label">Your profile URL</span>
+              <div className="public-link-row">
+                <a href={`${import.meta.env.BASE_URL}u/${previewSlug}`} target="_blank" rel="noopener noreferrer">
+                  {window.location.origin}{import.meta.env.BASE_URL}u/{previewSlug}
+                </a>
+                <button type="button" className="copy-link-button" onClick={copyProfileLink} disabled={!profile || profile.slug !== previewSlug}>
+                  {linkCopied ? 'Copied' : 'Copy link'}
+                </button>
+              </div>
+              <span className={isPublic ? 'success' : 'visibility-status'}>
+                {isPublic ? 'Profile is public' : 'Profile is private until you make it public and save'}
+              </span>
+            </div>
+          )}
+
+          <label>
+            Headline
+            <input
+              type="text"
+              value={headline}
+              onChange={(event) => setHeadline(event.target.value)}
+              maxLength={120}
+            />
+          </label>
+
+          <label>
+            Career summary (optional)
+            <textarea
+              value={bio}
+              onChange={(event) => setBio(event.target.value)}
+              maxLength={500}
+              rows={5}
+              placeholder="A short overview of your learning path and career goals"
+            />
+          </label>
+
+          <label>
+            Avatar URL
+            <input
+              type="url"
+              value={avatarUrl}
+              onChange={(event) => setAvatarUrl(event.target.value)}
+              placeholder="https://example.com/avatar.jpg"
+            />
+          </label>
+
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={isPublic}
+              onChange={(event) => setIsPublic(event.target.checked)}
+            />
+            Make my public timeline visible
+          </label>
+
+          {error && <p className="error" role="alert">{error}</p>}
+          {saved && <p className="success" role="status">Profile saved.</p>}
+
+          <button type="submit" disabled={loading}>
+            {loading ? 'Saving…' : 'Save profile'}
+          </button>
+        </form>
+      </section>
+      <CertificatesSection profile={profile} />
+    </main>
+  )
+}
+
+function createEmptyCertificate() {
+  return {
+    title: '',
+    issuer_name: '',
+    description: '',
+    issue_date: '',
+    expiry_date: '',
+    credential_id: '',
+    credential_id_public: false,
+    grading_system: '',
+    grade_result: '',
+    completion_status: '',
+    verification_url: '',
+    certificate_url: '',
+    kind: 'certificate',
+    date_display: 'month',
+    is_public: false,
+    documents: [],
+  }
+}
+
+function addCredentialFields(certificate) {
+  const credential = Array.isArray(certificate.certificate_credentials)
+    ? certificate.certificate_credentials[0]
+    : certificate.certificate_credentials
+
+  return {
+    ...certificate,
+    credential_id: credential?.credential_id || '',
+    credential_id_public: Boolean(credential?.is_public),
+  }
+}
+
+function PublicProfile() {
+  const { slug } = useParams()
+  const [profile, setProfile] = useState(null)
+  const [certificates, setCertificates] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [direction, setDirection] = useState('oldest')
+
+  useEffect(() => {
+    let active = true
+
+    async function loadPublicProfile() {
+      setLoading(true)
+      setError('')
+      const { data: profileData, error: profileError } = await supabase
+        .from('profiles')
+        .select('id, slug, display_name, headline, bio, avatar_url, is_public')
+        .eq('slug', slug)
+        .eq('is_public', true)
+        .maybeSingle()
+
+      if (!active) return
+      if (profileError) {
+        setError('This profile could not be loaded. Please try again later.')
+        setLoading(false)
+        return
+      }
+      if (!profileData) {
+        setProfile(null)
+        setCertificates([])
+        setLoading(false)
+        return
+      }
+
+      const { data: certificateData, error: certificateError } = await supabase
+        .from('certificates')
+        .select('id, title, issuer_name, description, issue_date, grading_system, grade_result, completion_status, verification_url, certificate_url, kind, date_display, certificate_credentials(credential_id, is_public), certificate_documents(id, label, url, thumbnail_url, is_public, sort_order)')
+        .eq('profile_id', profileData.id)
+        .eq('is_public', true)
+        .order('issue_date', { ascending: true, nullsFirst: false })
+
+      if (!active) return
+      if (certificateError) {
+        setError('This timeline could not be loaded. Please try again later.')
+      } else {
+        setProfile(profileData)
+        setCertificates((certificateData || []).map(addCredentialFields))
+      }
+      setLoading(false)
+    }
+
+    loadPublicProfile()
+    return () => { active = false }
+  }, [slug])
+
+  if (loading) return <main className="public-status">Loading profile…</main>
+  if (error) return <main className="public-status" role="alert">{error}</main>
+  if (!profile) {
+    return (
+      <main className="public-status">
+        <h1>Profile unavailable</h1>
+        <p>This profile is private or does not exist.</p>
+      </main>
+    )
+  }
+
+  const orderedCertificates = [...certificates].sort((first, second) => {
+    if (!first.issue_date) return second.issue_date ? 1 : 0
+    if (!second.issue_date) return -1
+    const comparison = first.issue_date.localeCompare(second.issue_date)
+    return direction === 'oldest' ? comparison : -comparison
+  })
+  const yearGroups = orderedCertificates.reduce((groups, certificate) => {
+    const year = certificate.issue_date ? certificate.issue_date.slice(0, 4) : 'Undated'
+    if (!groups[year]) groups[year] = []
+    groups[year].push(certificate)
+    return groups
+  }, {})
+  const orderedYearGroups = Object.entries(yearGroups).sort(([firstYear], [secondYear]) => {
+    if (firstYear === 'Undated') return 1
+    if (secondYear === 'Undated') return -1
+    return direction === 'oldest'
+      ? Number(firstYear) - Number(secondYear)
+      : Number(secondYear) - Number(firstYear)
+  })
+
+  return (
+    <main className="public-page">
+      <header className="public-profile-header">
+        {isHttpUrl(profile.avatar_url) && (
+          <img
+            className="public-avatar"
+            src={profile.avatar_url}
+            alt=""
+            onError={(event) => { event.currentTarget.hidden = true }}
+          />
+        )}
+        <div>
+          <h1>{profile.display_name}</h1>
+          {profile.headline && <p className="public-headline">{profile.headline}</p>}
+          {profile.bio && <p className="public-bio">{profile.bio}</p>}
+        </div>
+      </header>
+
+      <section className="public-timeline" aria-label="Learning timeline">
+        <div className="public-timeline-heading">
+          <div>
+            <h2>Learning timeline</h2>
+            <p>{certificates.length} public {certificates.length === 1 ? 'item' : 'items'}</p>
+          </div>
+          <div className="sort-toggle" role="group" aria-label="Timeline order">
+            <button type="button" aria-pressed={direction === 'oldest'} onClick={() => setDirection('oldest')}>Oldest first</button>
+            <button type="button" aria-pressed={direction === 'newest'} onClick={() => setDirection('newest')}>Newest first</button>
+          </div>
+        </div>
+
+        {orderedCertificates.length === 0 ? (
+          <p className="public-empty">No public certificates or milestones yet.</p>
+        ) : (
+          orderedYearGroups.map(([year, yearCertificates]) => (
+            <section className="timeline-year-group" key={year}>
+              <h3 className="timeline-year">{year}</h3>
+              {yearCertificates.map((certificate) => {
+                const documents = (certificate.certificate_documents || [])
+                  .filter((document) => document.is_public && isHttpUrl(document.url))
+                  .sort((first, second) => first.sort_order - second.sort_order)
+                const hasVerificationLink = isHttpUrl(certificate.verification_url)
+
+                return (
+                  <article className="timeline-row" key={certificate.id}>
+                    <div className="timeline-date">
+                      {formatCertificateDate(certificate.issue_date, certificate.date_display)}
+                    </div>
+                    <div className="timeline-rail" aria-hidden="true"><span /></div>
+                    <div className="timeline-card">
+                      <div className="timeline-card-content">
+                        <h4>{certificate.title}</h4>
+                        {certificate.issuer_name && <p className="timeline-issuer">{certificate.issuer_name}</p>}
+                        {certificate.description && <p className="certificate-description">{certificate.description}</p>}
+                        {certificate.credential_id_public && certificate.credential_id && (
+                          <p className="credential-id">Credential ID: {certificate.credential_id}</p>
+                        )}
+                        {(certificate.grading_system || certificate.grade_result) && (
+                          <p className="grade-result">
+                            {certificate.grading_system ? `${certificate.grading_system}: ` : ''}{certificate.grade_result}
+                          </p>
+                        )}
+                        {certificate.completion_status && (
+                          <p className="completion-status">{formatCompletionStatus(certificate.completion_status)}</p>
+                        )}
+                        {hasVerificationLink && <p className="trust-label">Verification link provided</p>}
+                        <div className="timeline-actions">
+                          {hasVerificationLink && (
+                            <a className="verify-button" href={certificate.verification_url} target="_blank" rel="noopener noreferrer">Verify</a>
+                          )}
+                          {isHttpUrl(certificate.certificate_url) && (
+                            <a href={certificate.certificate_url} target="_blank" rel="noopener noreferrer">Open certificate</a>
+                          )}
+                        </div>
+                      </div>
+                      {documents.length > 0 && (
+                        <div className="timeline-documents" aria-label="Shared certificate documents">
+                          {documents.map((document) => <PublicDocument key={document.id} document={document} />)}
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
+            </section>
+          ))
+        )}
+      </section>
+    </main>
+  )
+}
+
+function PublicDocument({ document }) {
+  const [imageFailed, setImageFailed] = useState(false)
+  const thumbnailUrl = getDocumentThumbnail(document)
+  const hasThumbnail = thumbnailUrl && !imageFailed
+
+  return (
+    <a className="public-document" href={document.url} target="_blank" rel="noopener noreferrer">
+      <span className="public-document-preview">
+        {hasThumbnail ? (
+          <img
+            src={thumbnailUrl}
+            alt={document.label || 'Certificate document'}
+            loading="lazy"
+            onError={() => setImageFailed(true)}
+          />
+        ) : (
+          <span className="document-fallback" aria-hidden="true">DOC</span>
+        )}
+      </span>
+      <span className="public-document-caption">
+        <span>{document.label || 'Document'}</span>
+        <span className="public-document-open">Open</span>
+      </span>
+    </a>
+  )
+}
+
+function getDocumentThumbnail(document) {
+  if (isHttpUrl(document.thumbnail_url)) return document.thumbnail_url
+  if (!isHttpUrl(document.url)) return ''
+
+  try {
+    const url = new URL(document.url)
+    if (url.hostname === 'drive.google.com' || url.hostname === 'docs.google.com') {
+      const fileId = url.pathname.match(/\/(?:file|document|spreadsheets|presentation)\/d\/([^/]+)/)?.[1]
+        || url.searchParams.get('id')
+      if (fileId) {
+        return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w800`
+      }
+    }
+
+    if (/\.(png|jpe?g|webp|gif|avif)$/i.test(url.pathname)) return url.href
+  } catch {
+    return ''
+  }
+
+  return ''
+}
+
+function formatCertificateDate(value, display) {
+  if (!value) return 'Date not provided'
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return 'Date not provided'
+  if (display === 'year') return date.toLocaleDateString(undefined, { year: 'numeric' })
+  if (display === 'month') return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+function formatCompletionStatus(status) {
+  if (status === 'pursuing') return 'Pursuing'
+  if (status === 'partial') return 'Partial'
+  return 'Passed'
+}
+
+function CertificatesSection({ profile }) {
+  const [certificates, setCertificates] = useState([])
+  const [loadingList, setLoadingList] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingId, setEditingId] = useState(null)
+  const [form, setForm] = useState(createEmptyCertificate)
+  const [error, setError] = useState('')
+  const [listError, setListError] = useState('')
+
+  async function loadCertificates() {
+    if (!profile) {
+      setLoadingList(false)
+      return
+    }
+
+    setLoadingList(true)
+    setListError('')
+    const { data, error: loadError } = await supabase
+      .from('certificates')
+      .select('id, title, issuer_name, description, issue_date, expiry_date, grading_system, grade_result, completion_status, verification_url, certificate_url, kind, is_public, date_display, certificate_credentials(credential_id, is_public), certificate_documents(id, label, url, thumbnail_url, is_public, sort_order)')
+      .eq('profile_id', profile.id)
+      .order('issue_date', { ascending: false, nullsFirst: false })
+
+    setLoadingList(false)
+    if (loadError) {
+      setListError(loadError.message)
+      return
+    }
+
+    setCertificates((data || []).map(addCredentialFields))
+  }
+
+  useEffect(() => {
+    loadCertificates()
+  }, [profile?.id])
+
+  function updateForm(field, value) {
+    setForm((current) => ({ ...current, [field]: value }))
+  }
+
+  function updateDocument(index, field, value) {
+    setForm((current) => ({
+      ...current,
+      documents: current.documents.map((document, documentIndex) => (
+        documentIndex === index ? { ...document, [field]: value } : document
+      )),
+    }))
+  }
+
+  function startNewCertificate() {
+    setEditingId(null)
+    setForm(createEmptyCertificate())
+    setFormOpen(true)
+    setError('')
+  }
+
+  function editCertificate(certificate) {
+    setEditingId(certificate.id)
+    setFormOpen(true)
+    setForm({
+      ...certificate,
+      credential_id_public: Boolean(certificate.credential_id_public),
+      issue_date: certificate.issue_date || '',
+      expiry_date: certificate.expiry_date || '',
+      description: certificate.description || '',
+      completion_status: certificate.completion_status || '',
+      documents: (certificate.certificate_documents || [])
+        .sort((first, second) => first.sort_order - second.sort_order)
+        .map((document) => ({
+          ...document,
+          label: document.label || '',
+          url: document.url || '',
+          thumbnail_url: document.thumbnail_url || '',
+        })),
+    })
+    setError('')
+  }
+
+  async function saveCertificate(event) {
+    event.preventDefault()
+    setError('')
+
+    if (!profile) {
+      setError('Save your profile before adding certificates.')
+      return
+    }
+
+    if (!form.title.trim()) {
+      setError('Certificate title is required.')
+      return
+    }
+
+    const urls = [form.verification_url, form.certificate_url]
+      .concat(form.documents.flatMap((document) => [document.url, document.thumbnail_url]))
+      .filter(Boolean)
+
+    if (urls.some((url) => !isHttpUrl(url))) {
+      setError('Links must start with http:// or https://.')
+      return
+    }
+
+    if (form.documents.some((document) => (
+      ((document.label || '').trim() || (document.thumbnail_url || '').trim())
+      && !(document.url || '').trim()
+    ))) {
+      setError('Add a document URL or remove the unfinished document row.')
+      return
+    }
+
+    setSaving(true)
+    const verificationUrl = (form.verification_url || '').trim()
+    const certificateUrl = (form.certificate_url || '').trim()
+    const credentialId = (form.credential_id || '').trim()
+    const certificateData = {
+      profile_id: profile.id,
+      title: form.title.trim(),
+      issuer_name: (form.issuer_name || '').trim() || null,
+      description: (form.description || '').trim() || null,
+      issue_date: form.issue_date || null,
+      expiry_date: form.expiry_date || null,
+      verification_url: verificationUrl || null,
+      certificate_url: certificateUrl || null,
+      grading_system: (form.grading_system || '').trim() || null,
+      grade_result: (form.grade_result || '').trim() || null,
+      completion_status: (form.completion_status || '').trim() || null,
+      trust_level: verificationUrl ? 'link_provided' : 'self_reported',
+      kind: form.kind,
+      is_public: form.is_public,
+      date_display: form.date_display,
+    }
+
+    const result = editingId
+      ? await supabase.from('certificates').update(certificateData).eq('id', editingId).eq('profile_id', profile.id).select('id').single()
+      : await supabase.from('certificates').insert(certificateData).select('id').single()
+
+    if (result.error) {
+      setSaving(false)
+      setError(result.error.message)
+      return
+    }
+
+    const certificateId = result.data.id
+    const credentialResult = credentialId
+      ? await supabase.from('certificate_credentials').upsert({
+        certificate_id: certificateId,
+        credential_id: credentialId,
+        is_public: Boolean(form.credential_id_public),
+      }, { onConflict: 'certificate_id' })
+      : await supabase.from('certificate_credentials').delete().eq('certificate_id', certificateId)
+
+    if (credentialResult.error) {
+      setSaving(false)
+      setError(credentialResult.error.message)
+      await loadCertificates()
+      return
+    }
+
+    const documentsToSave = form.documents.filter((document) => (document.url || '').trim())
+    const oldCertificate = certificates.find((certificate) => certificate.id === certificateId)
+    const keptDocumentIds = new Set(documentsToSave.map((document) => document.id).filter(Boolean))
+
+    for (const oldDocument of oldCertificate?.certificate_documents || []) {
+      if (!keptDocumentIds.has(oldDocument.id)) {
+        const { error: deleteError } = await supabase
+          .from('certificate_documents')
+          .delete()
+          .eq('id', oldDocument.id)
+          .eq('certificate_id', certificateId)
+
+        if (deleteError) {
+          setSaving(false)
+          setError(deleteError.message)
+          await loadCertificates()
+          return
+        }
+      }
+    }
+
+    for (const [index, document] of documentsToSave.entries()) {
+      const documentData = {
+        certificate_id: certificateId,
+        label: (document.label || '').trim() || 'Document',
+        url: (document.url || '').trim(),
+        thumbnail_url: (document.thumbnail_url || '').trim() || null,
+        is_public: document.is_public,
+        sort_order: index,
+      }
+
+      const documentResult = document.id
+        ? await supabase.from('certificate_documents').update(documentData).eq('id', document.id).eq('certificate_id', certificateId)
+        : await supabase.from('certificate_documents').insert(documentData)
+
+      if (documentResult.error) {
+        setSaving(false)
+        setError(documentResult.error.message)
+        await loadCertificates()
+        return
+      }
+    }
+
+    setSaving(false)
+    setEditingId(null)
+    setForm(createEmptyCertificate())
+    setFormOpen(false)
+    await loadCertificates()
+  }
+
+  async function deleteCertificate(certificate) {
+    if (!window.confirm(`Delete “${certificate.title}” and its document links?`)) return
+
+    const { error: deleteError } = await supabase
+      .from('certificates')
+      .delete()
+      .eq('id', certificate.id)
+      .eq('profile_id', profile.id)
+
+    if (deleteError) {
+      setListError(deleteError.message)
+      return
+    }
+
+    if (editingId === certificate.id) {
+      setEditingId(null)
+      setForm(createEmptyCertificate())
+      setFormOpen(false)
+    }
+    await loadCertificates()
+  }
+
+  return (
+    <section className="certificate-section">
+      <div className="section-heading">
+        <div>
+          <h2>Certificates and milestones</h2>
+          <p>Link to the original record. Nothing is uploaded or stored here.</p>
+        </div>
+        {!formOpen && profile && (
+          <button type="button" className="primary-button" onClick={startNewCertificate}>
+            Add certificate
+          </button>
+        )}
+      </div>
+
+      {!profile && <p className="notice">Save your profile first to start adding certificates.</p>}
+      {listError && <p className="error" role="alert">{listError}</p>}
+
+      {loadingList ? (
+        <p className="notice">Loading certificates…</p>
+      ) : certificates.length > 0 ? (
+        <div className="certificate-list">
+          {certificates.map((certificate) => (
+            <article className="certificate-row" key={certificate.id}>
+              <div className="certificate-row-content">
+                <h3>{certificate.title}</h3>
+                <p className="certificate-meta">
+                  {[certificate.issuer_name, certificate.issue_date, certificate.kind === 'milestone' ? 'Milestone' : 'Certificate']
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+                <p className="visibility-status">{certificate.is_public ? 'Public' : 'Private'}</p>
+                <div className="certificate-links">
+                  {certificate.verification_url && (
+                    <a href={certificate.verification_url} target="_blank" rel="noopener noreferrer">Verification link</a>
+                  )}
+                  {certificate.certificate_url && (
+                    <a href={certificate.certificate_url} target="_blank" rel="noopener noreferrer">Certificate link</a>
+                  )}
+                  {(certificate.certificate_documents || []).map((document) => (
+                    <div className="document-preview" key={document.id}>
+                      {document.thumbnail_url && (
+                        <img
+                          src={document.thumbnail_url}
+                          alt={document.label || certificate.title}
+                          loading="lazy"
+                          onError={(event) => { event.currentTarget.hidden = true }}
+                        />
+                      )}
+                      <a href={document.url} target="_blank" rel="noopener noreferrer">
+                        Open {document.label || 'document'}{document.is_public ? ' · public' : ' · private'}
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="row-actions">
+                <button type="button" className="text-button" onClick={() => editCertificate(certificate)}>Edit</button>
+                <button type="button" className="text-button danger-button" onClick={() => deleteCertificate(certificate)}>Delete</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        !formOpen && <p className="empty-state">No certificates yet. Add one to start your learning story.</p>
+      )}
+
+      {formOpen && (
+        <form className="certificate-form" onSubmit={saveCertificate}>
+          <h3>{editingId ? 'Edit certificate' : 'Add a certificate or milestone'}</h3>
+          <div className="form-grid">
+            <label>
+              Title
+              <input value={form.title} onChange={(event) => updateForm('title', event.target.value)} maxLength={160} required />
+            </label>
+            <label>
+              Issuer or organization
+              <input value={form.issuer_name || ''} onChange={(event) => updateForm('issuer_name', event.target.value)} maxLength={120} />
+            </label>
+            <label className="full-width-field">
+              Details (optional)
+              <textarea
+                value={form.description || ''}
+                onChange={(event) => updateForm('description', event.target.value)}
+                maxLength={2000}
+                rows={4}
+                placeholder="Add context about what you learned or what this certificate represents"
+              />
+            </label>
+            <label>
+              Issue date
+              <input type="date" value={form.issue_date || ''} onChange={(event) => updateForm('issue_date', event.target.value)} />
+            </label>
+            <label>
+              Expiry date
+              <input type="date" value={form.expiry_date || ''} onChange={(event) => updateForm('expiry_date', event.target.value)} />
+            </label>
+            <label>
+              Credential ID
+              <input value={form.credential_id || ''} onChange={(event) => updateForm('credential_id', event.target.value)} maxLength={120} />
+            </label>
+            <label className="checkbox-label full-width-field credential-visibility">
+              <input
+                type="checkbox"
+                checked={Boolean(form.credential_id_public)}
+                disabled={!form.credential_id.trim()}
+                onChange={(event) => updateForm('credential_id_public', event.target.checked)}
+              />
+              Show Credential ID on my public profile
+            </label>
+            <label>
+              Grading system or scale (optional)
+              <input
+                value={form.grading_system || ''}
+                onChange={(event) => updateForm('grading_system', event.target.value)}
+                maxLength={80}
+                placeholder="GPA (4.0 scale), percentage, letter grade..."
+              />
+            </label>
+            <label>
+              Grade / marks (optional)
+              <input
+                value={form.grade_result || ''}
+                onChange={(event) => updateForm('grade_result', event.target.value)}
+                maxLength={80}
+                placeholder="3.8 / 4.0, 86%, B+..."
+              />
+            </label>
+            <label>
+              Status
+              <select value={form.completion_status || ''} onChange={(event) => updateForm('completion_status', event.target.value)}>
+                <option value="">No status</option>
+                <option value="passed">Passed</option>
+                <option value="pursuing">Pursuing</option>
+                <option value="partial">Partial</option>
+              </select>
+            </label>
+            <label>
+              Entry type
+              <select value={form.kind} onChange={(event) => updateForm('kind', event.target.value)}>
+                <option value="certificate">Certificate</option>
+                <option value="milestone">Milestone</option>
+              </select>
+            </label>
+            <label>
+              Date display
+              <select value={form.date_display} onChange={(event) => updateForm('date_display', event.target.value)}>
+                <option value="full">Full date</option>
+                <option value="month">Month and year</option>
+                <option value="year">Year only</option>
+              </select>
+            </label>
+            <label>
+              Verification URL (optional)
+              <input type="url" value={form.verification_url || ''} onChange={(event) => updateForm('verification_url', event.target.value)} placeholder="https://issuer.example/verify" />
+            </label>
+            <label className="full-width-field">
+              Certificate URL (optional)
+              <input type="url" value={form.certificate_url || ''} onChange={(event) => updateForm('certificate_url', event.target.value)} placeholder="https://drive.example.com/your-certificate" />
+            </label>
+          </div>
+
+          <label className="checkbox-label">
+            <input type="checkbox" checked={form.is_public} onChange={(event) => updateForm('is_public', event.target.checked)} />
+            Show this item on my public profile
+          </label>
+
+          <div className="document-editor">
+            <div className="section-heading document-heading">
+              <div>
+                <h4>Documents</h4>
+                <p>Optional links to files hosted elsewhere. Each document starts private.</p>
+              </div>
+              <button
+                type="button"
+                className="secondary-small-button"
+                onClick={() => setForm((current) => ({ ...current, documents: [...current.documents, { label: '', url: '', thumbnail_url: '', is_public: false }] }))}
+              >
+                Add document
+              </button>
+            </div>
+            {form.documents.map((document, index) => (
+              <div className="document-fields" key={document.id || `new-${index}`}>
+                <label>
+                  Label
+                  <input value={document.label || ''} onChange={(event) => updateDocument(index, 'label', event.target.value)} placeholder="Certificate image" />
+                </label>
+                <label>
+                  Document URL
+                  <input type="url" value={document.url || ''} onChange={(event) => updateDocument(index, 'url', event.target.value)} placeholder="https://..." />
+                </label>
+                <label>
+                  Thumbnail URL (optional)
+                  <input type="url" value={document.thumbnail_url || ''} onChange={(event) => updateDocument(index, 'thumbnail_url', event.target.value)} placeholder="https://..." />
+                </label>
+                <label className="checkbox-label document-visibility">
+                  <input type="checkbox" checked={Boolean(document.is_public)} onChange={(event) => updateDocument(index, 'is_public', event.target.checked)} />
+                  Public
+                </label>
+                <button type="button" className="text-button danger-button remove-document" onClick={() => setForm((current) => ({ ...current, documents: current.documents.filter((_, documentIndex) => documentIndex !== index) }))}>
+                  Remove
+                </button>
+              </div>
+            ))}
+            <p className="privacy-warning">Keep birth certificates and ID documents private. Do not share links to identity documents publicly.</p>
+          </div>
+
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="form-actions">
+            <button type="submit" className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save certificate'}</button>
+            <button type="button" className="secondary-small-button" disabled={saving} onClick={() => { setEditingId(null); setForm(createEmptyCertificate()); setFormOpen(false); setError('') }}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
+
+function isHttpUrl(value) {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export default function App() {
+  const [session, setSession] = useState(undefined)
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      setSession(nextSession)
+      if (event === 'SIGNED_IN' && window.location.pathname === `${import.meta.env.BASE_URL}signin`) {
+        navigate('/dashboard', { replace: true })
+      }
+    })
+
+    return () => listener.subscription.unsubscribe()
+  }, [navigate])
+
+  async function signOut() {
+    await supabase.auth.signOut()
+    navigate('/signin', { replace: true })
+  }
+
+  return (
+    <Routes>
+      <Route path="/signin" element={<SignIn />} />
+      <Route
+        path="/dashboard"
+        element={
+          <ProtectedRoute session={session}>
+            <Dashboard session={session} onSignOut={signOut} />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/u/:slug" element={<PublicProfile />} />
+      <Route path="*" element={<Navigate to={session ? '/dashboard' : '/signin'} replace />} />
+    </Routes>
+  )
+}
