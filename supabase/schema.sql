@@ -20,6 +20,7 @@ create table if not exists public.certificates (
   title text not null,
   issuer_name text,
   description text,
+  start_date date,
   issue_date date,
   expiry_date date,
   verification_url text,

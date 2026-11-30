@@ -368,12 +368,7 @@ function Dashboard({ session, onSignOut }) {
               }}
               maxLength={30}
               pattern={"[a-z0-9\\-]{3,30}"}
-              placeholder="Leave blank to use your name"
-              aria-describedby="profile-slug-help"
             />
-            <span className="field-help" id="profile-slug-help">
-              Optional. Leave it empty to use a unique link generated from your display name.
-            </span>
           </label>
 
           {previewSlug && (
@@ -452,6 +447,7 @@ function createEmptyCertificate() {
     title: '',
     issuer_name: '',
     description: '',
+    start_date: '',
     issue_date: '',
     expiry_date: '',
     credential_id: '',
@@ -522,10 +518,11 @@ function PublicProfile() {
       const [certificateResult, documentResult] = await Promise.all([
         supabase
           .from('certificates')
-          .select('id, title, issuer_name, description, issue_date, grading_system, grade_result, completion_status, verification_url, certificate_url, kind, date_display, certificate_credentials(credential_id, is_public), certificate_documents(id, label, url, thumbnail_url, is_public, sort_order)')
+          .select('id, title, issuer_name, description, start_date, issue_date, expiry_date, grading_system, grade_result, completion_status, verification_url, certificate_url, kind, date_display, certificate_credentials(credential_id, is_public), certificate_documents(id, label, url, thumbnail_url, is_public, sort_order)')
           .eq('profile_id', profileData.id)
           .eq('is_public', true)
-          .order('issue_date', { ascending: false, nullsFirst: false }),
+          .order('issue_date', { ascending: false, nullsFirst: false })
+          .order('start_date', { ascending: false, nullsFirst: false }),
         supabase
           .from('profile_documents')
           .select('id, title, description, url, thumbnail_url')
@@ -566,13 +563,11 @@ function PublicProfile() {
   }
 
   const orderedCertificates = [...certificates].sort((first, second) => {
-    if (!first.issue_date) return second.issue_date ? 1 : 0
-    if (!second.issue_date) return -1
-    const comparison = first.issue_date.localeCompare(second.issue_date)
-    return direction === 'oldest' ? comparison : -comparison
+    return compareTimelineDates(first, second, direction)
   })
   const yearGroups = orderedCertificates.reduce((groups, certificate) => {
-    const year = certificate.issue_date ? certificate.issue_date.slice(0, 4) : 'Undated'
+    const timelineDate = getCertificateTimelineDate(certificate)
+    const year = timelineDate ? timelineDate.slice(0, 4) : 'Undated'
     if (!groups[year]) groups[year] = []
     groups[year].push(certificate)
     return groups
@@ -633,7 +628,7 @@ function PublicProfile() {
                 return (
                   <article className="timeline-row" key={certificate.id}>
                     <div className="timeline-date">
-                      {formatCertificateDate(certificate.issue_date, certificate.date_display)}
+                      {formatCertificateTimelineDate(certificate)}
                     </div>
                     <div className="timeline-rail" aria-hidden="true"><span /></div>
                     <div className="timeline-card">
@@ -641,6 +636,11 @@ function PublicProfile() {
                         <h4>{certificate.title}</h4>
                         {certificate.kind === 'document' && <p className="trust-label">Document</p>}
                         {certificate.issuer_name && <p className="timeline-issuer">{certificate.issuer_name}</p>}
+                        {certificate.expiry_date && (
+                          <p className="timeline-expiry">
+                            Expires {formatCertificateDate(certificate.expiry_date, 'full')}
+                          </p>
+                        )}
                         {certificate.description && <p className="certificate-description">{certificate.description}</p>}
                         {certificate.credential_id_public && certificate.credential_id && (
                           <p className="credential-id">Credential ID: {certificate.credential_id}</p>
@@ -757,6 +757,35 @@ function formatCertificateDate(value, display) {
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
+function getCertificateTimelineDate(certificate) {
+  return certificate.issue_date || certificate.start_date || ''
+}
+
+function compareTimelineDates(first, second, direction = 'newest') {
+  const firstDate = getCertificateTimelineDate(first)
+  const secondDate = getCertificateTimelineDate(second)
+  if (!firstDate) return secondDate ? 1 : 0
+  if (!secondDate) return -1
+  const comparison = firstDate.localeCompare(secondDate)
+  return direction === 'oldest' ? comparison : -comparison
+}
+
+function formatCertificateTimelineDate(certificate) {
+  const startDate = certificate.start_date
+    ? formatCertificateDate(certificate.start_date, certificate.date_display)
+    : ''
+  const certifiedDate = certificate.issue_date
+    ? formatCertificateDate(certificate.issue_date, certificate.date_display)
+    : ''
+
+  if (startDate && certifiedDate) {
+    return startDate === certifiedDate ? startDate : `${startDate} – ${certifiedDate}`
+  }
+  if (certifiedDate) return `Certified ${certifiedDate}`
+  if (startDate) return `From ${startDate}`
+  return 'Date not provided'
+}
+
 function formatCompletionStatus(status) {
   if (status === 'pursuing') return 'Pursuing'
   if (status === 'partial') return 'Partial'
@@ -798,9 +827,10 @@ function CertificatesSection({ profile }) {
     setListError('')
     const { data, error: loadError } = await supabase
       .from('certificates')
-      .select('id, title, issuer_name, description, issue_date, expiry_date, grading_system, grade_result, completion_status, verification_url, certificate_url, kind, is_public, date_display, certificate_credentials(credential_id, is_public), certificate_documents(id, label, url, thumbnail_url, is_public, sort_order)')
+      .select('id, title, issuer_name, description, start_date, issue_date, expiry_date, grading_system, grade_result, completion_status, verification_url, certificate_url, kind, is_public, date_display, certificate_credentials(credential_id, is_public), certificate_documents(id, label, url, thumbnail_url, is_public, sort_order)')
       .eq('profile_id', profile.id)
       .order('issue_date', { ascending: false, nullsFirst: false })
+      .order('start_date', { ascending: false, nullsFirst: false })
 
     setLoadingList(false)
     if (loadError) {
@@ -808,7 +838,7 @@ function CertificatesSection({ profile }) {
       return
     }
 
-    setCertificates((data || []).map(addCredentialFields))
+    setCertificates((data || []).map(addCredentialFields).sort(compareTimelineDates))
   }
 
   useEffect(() => {
@@ -845,6 +875,7 @@ function CertificatesSection({ profile }) {
     setForm({
       ...certificate,
       credential_id_public: Boolean(certificate.credential_id_public),
+      start_date: certificate.start_date || '',
       issue_date: certificate.issue_date || '',
       expiry_date: certificate.expiry_date || '',
       description: certificate.description || '',
@@ -901,6 +932,7 @@ function CertificatesSection({ profile }) {
       title: form.title.trim(),
       issuer_name: (form.issuer_name || '').trim() || null,
       description: (form.description || '').trim() || null,
+      start_date: form.start_date || null,
       issue_date: form.issue_date || null,
       expiry_date: form.expiry_date || null,
       verification_url: verificationUrl || null,
@@ -1038,7 +1070,14 @@ function CertificatesSection({ profile }) {
               <div className="certificate-row-content">
                 <h3>{certificate.title}</h3>
                 <p className="certificate-meta">
-                  {[certificate.issuer_name, certificate.issue_date, getTimelineKindLabel(certificate.kind)]
+                  {[
+                    certificate.issuer_name,
+                    getCertificateTimelineDate(certificate) ? formatCertificateTimelineDate(certificate) : '',
+                    certificate.expiry_date
+                      ? `Expires ${formatCertificateDate(certificate.expiry_date, 'full')}`
+                      : '',
+                    getTimelineKindLabel(certificate.kind),
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
@@ -1103,11 +1142,15 @@ function CertificatesSection({ profile }) {
               />
             </label>
             <label>
-              Issue date
+              From date (optional)
+              <input type="date" value={form.start_date || ''} onChange={(event) => updateForm('start_date', event.target.value)} />
+            </label>
+            <label>
+              To date / certified date (optional)
               <input type="date" value={form.issue_date || ''} onChange={(event) => updateForm('issue_date', event.target.value)} />
             </label>
             <label>
-              Expiry date
+              Expiry date (optional)
               <input type="date" value={form.expiry_date || ''} onChange={(event) => updateForm('expiry_date', event.target.value)} />
             </label>
             <label>
