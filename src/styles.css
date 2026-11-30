@@ -612,6 +612,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   animation: rise-in 460ms 70ms ease-out both;
 }
 
+.section-manager { border-color: #bfd9cf; background: #f7fbf9; }
+.section-order-list { display: grid; gap: 10px; margin: 20px 0; padding: 0; list-style: none; }
+.section-order-row { display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid #d9e3df; border-radius: 10px; background: #fff; }
+.section-order-row[draggable="true"] { cursor: grab; }
+.section-order-row[draggable="true"]:active { cursor: grabbing; }
+.section-drag-handle { flex: 0 0 auto; color: #7d918a; font-size: 19px; font-weight: 800; letter-spacing: -5px; user-select: none; }
+.section-order-details { display: grid; flex: 1 1 auto; gap: 8px; min-width: 140px; }
+.section-order-details > label:not(.checkbox-label) { display: grid; gap: 6px; color: #344054; font-size: 13px; font-weight: 700; }
+.section-order-details input:not([type="checkbox"]) { width: min(100%, 420px); border: 1px solid #cbd8d3; border-radius: 6px; padding: 9px 10px; font: inherit; }
+.section-order-details strong { color: #183330; }
+.section-order-hint { color: #667873; font-size: 13px; }
+.section-public-toggle { margin-top: 2px; color: #475b56; font-size: 13px; }
+.section-order-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.section-order-actions .secondary-small-button { min-width: 38px; min-height: 36px; padding: 7px 10px; }
+.section-order-actions .primary-button { min-height: 36px; padding: 8px 11px; }
+.section-order-actions .danger-button { color: #b42318; }
+.add-custom-section-form { display: flex; align-items: end; gap: 12px; padding-top: 16px; border-top: 1px solid #d9e3df; }
+.add-custom-section-form label { display: grid; flex: 1 1 auto; gap: 7px; color: #344054; font-weight: 700; }
+.add-custom-section-form input { width: 100%; border: 1px solid #cbd8d3; border-radius: 6px; padding: 10px; font: inherit; }
+
 .profile-card,
 .certificate-form { scroll-margin-top: 82px; }
 
@@ -785,6 +805,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .public-empty { padding: 24px 0; color: #667085; }
 .public-profile-documents { margin-top: 40px; padding-top: 28px; border-top: 1px solid #d0d5dd; }
 .public-profile-documents h2 { margin: 0 0 18px; font-size: 24px; }
+.public-profile-section { margin-top: 40px; padding-top: 28px; border-top: 1px solid #d0d5dd; }
+.public-profile-section h2 { margin: 0 0 18px; font-size: 24px; }
+.public-profile-entry-list { display: grid; gap: 12px; }
+.public-profile-entry { padding: 18px 20px; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; }
+.public-profile-entry h3 { margin: 0; font-size: 18px; }
+.public-profile-entry p { margin: 8px 0 0; color: #475467; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.public-profile-entry a { display: inline-block; margin-top: 12px; color: #175cd3; }
 .profile-document-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
 .profile-document { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: start; gap: 12px; min-width: 0; }
 .profile-document .public-document { width: 110px; max-width: 110px; }
@@ -852,6 +879,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .placeholder-card { padding: 24px; }
   .profile-card { padding: 24px; }
   .section-heading, .certificate-row { align-items: flex-start; flex-direction: column; }
+  .section-order-row { align-items: flex-start; flex-wrap: wrap; }
+  .section-order-details { order: 1; flex-basis: calc(100% - 34px); }
+  .section-drag-handle { align-self: flex-start; padding-top: 4px; }
+  .section-order-actions { width: 100%; justify-content: flex-start; padding-left: 34px; }
+  .add-custom-section-form { align-items: stretch; flex-direction: column; }
   .form-grid, .document-fields { grid-template-columns: 1fr; }
   .full-width-field { grid-column: auto; }
   .certificate-form { padding: 18px; }

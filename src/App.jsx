@@ -2,6 +2,52 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from './supabaseClient'
 
+const DEFAULT_SECTION_ORDER = [
+  'learning_timeline',
+  'profile_documents',
+  'personal_information',
+  'professional_certifications',
+  'other_certifications',
+]
+
+const BUILT_IN_PROFILE_SECTIONS = [
+  { section_key: 'learning_timeline', section_type: 'timeline', title: 'Learning timeline' },
+  { section_key: 'profile_documents', section_type: 'documents', title: 'Documents' },
+  { section_key: 'personal_information', section_type: 'personal_information', title: 'Personal Information' },
+  { section_key: 'professional_certifications', section_type: 'professional_certifications', title: 'Professional Certifications' },
+  { section_key: 'other_certifications', section_type: 'other_certifications', title: 'Other Certifications' },
+]
+
+function getOrderedProfileSections(sectionOrder, customSections = []) {
+  const builtInSections = BUILT_IN_PROFILE_SECTIONS.map((section) => ({ ...section, id: section.section_key }))
+  const customSectionList = customSections.map((section) => ({
+    ...section,
+    section_key: `custom:${section.id}`,
+    section_type: 'custom',
+  }))
+  const sectionByKey = new Map(
+    [...builtInSections, ...customSectionList].map((section) => [section.section_key, section]),
+  )
+  const requestedOrder = Array.isArray(sectionOrder) ? sectionOrder : []
+  const orderedKeys = [...requestedOrder, ...DEFAULT_SECTION_ORDER, ...customSectionList.map((section) => section.section_key)]
+  const seen = new Set()
+
+  return orderedKeys.flatMap((key) => {
+    if (seen.has(key) || !sectionByKey.has(key)) return []
+    seen.add(key)
+    return [sectionByKey.get(key)]
+  })
+}
+
+function getDashboardSectionId(section) {
+  if (section.section_type === 'timeline') return 'timeline'
+  if (section.section_type === 'documents') return 'profile-documents'
+  if (section.section_type === 'personal_information') return 'personal-information'
+  if (section.section_type === 'professional_certifications') return 'professional-certifications'
+  if (section.section_type === 'other_certifications') return 'other-certifications'
+  return `custom-section-${section.id}`
+}
+
 function SignIn() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -140,6 +186,8 @@ function ProtectedRoute({ session, children }) {
 
 function Dashboard({ session, onSignOut }) {
   const [profile, setProfile] = useState(undefined)
+  const [profileSections, setProfileSections] = useState([])
+  const [profileSectionsError, setProfileSectionsError] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [slug, setSlug] = useState('')
   const [headline, setHeadline] = useState('')
@@ -155,7 +203,7 @@ function Dashboard({ session, onSignOut }) {
     async function loadProfile() {
       const { data, error: loadError } = await supabase
         .from('profiles')
-        .select('id, slug, display_name, headline, bio, avatar_url, is_public')
+        .select('id, slug, display_name, headline, bio, avatar_url, is_public, section_order')
         .eq('id', session.user.id)
         .maybeSingle()
 
@@ -178,6 +226,34 @@ function Dashboard({ session, onSignOut }) {
 
     loadProfile()
   }, [session.user.id])
+
+  useEffect(() => {
+    if (!profile?.id) {
+      setProfileSections([])
+      return undefined
+    }
+
+    let active = true
+    async function loadProfileSections() {
+      setProfileSectionsError('')
+      const { data, error: loadError } = await supabase
+        .from('profile_sections')
+        .select('id, title, is_public, created_at')
+        .eq('profile_id', profile.id)
+        .order('created_at', { ascending: true })
+
+      if (!active) return
+      if (loadError) {
+        setProfileSectionsError(loadError.message)
+        setProfileSections([])
+        return
+      }
+      setProfileSections(data || [])
+    }
+
+    loadProfileSections()
+    return () => { active = false }
+  }, [profile?.id])
 
   function normalizeSlug(value) {
     return value
@@ -284,6 +360,7 @@ function Dashboard({ session, onSignOut }) {
   }
 
   const previewSlug = slug.trim() || (displayName.trim() ? makeSlug(displayName) : '')
+  const orderedSections = getOrderedProfileSections(profile?.section_order, profileSections)
 
   async function copyProfileLink() {
     if (!profile || profile.slug !== previewSlug) return
@@ -324,8 +401,10 @@ function Dashboard({ session, onSignOut }) {
 
       <nav className="dashboard-nav" aria-label="Dashboard sections">
         <a href="#profile-settings">Profile settings</a>
-        <a href="#timeline">Timeline</a>
-        <a href="#profile-documents">Profile documents</a>
+        <a href="#public-section-order">Arrange sections</a>
+        {orderedSections.map((section) => (
+          <a href={`#${getDashboardSectionId(section)}`} key={section.section_key}>{section.title}</a>
+        ))}
       </nav>
 
       <section className="profile-card" id="profile-settings">
@@ -436,8 +515,30 @@ function Dashboard({ session, onSignOut }) {
           </button>
         </form>
       </section>
-      <CertificatesSection profile={profile} />
-      <ProfileDocumentsSection profile={profile} />
+      <ProfileSectionsManager
+        profile={profile}
+        sections={orderedSections}
+        onSectionsChange={setProfileSections}
+        onOrderChange={(sectionOrder) => {
+          setProfile((current) => current ? { ...current, section_order: sectionOrder } : current)
+        }}
+        loadError={profileSectionsError}
+      />
+      {orderedSections.map((section) => {
+        if (section.section_type === 'timeline') {
+          return <CertificatesSection profile={profile} key={section.section_key} />
+        }
+        if (section.section_type === 'documents') {
+          return <ProfileDocumentsSection profile={profile} key={section.section_key} />
+        }
+        return (
+          <ProfileSectionEntries
+            profile={profile}
+            section={section}
+            key={section.section_key}
+          />
+        )
+      })}
     </main>
   )
 }
@@ -481,9 +582,12 @@ function PublicProfile() {
   const [profile, setProfile] = useState(null)
   const [certificates, setCertificates] = useState([])
   const [documents, setDocuments] = useState([])
+  const [customSections, setCustomSections] = useState([])
+  const [sectionEntries, setSectionEntries] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [documentError, setDocumentError] = useState('')
+  const [sectionError, setSectionError] = useState('')
   const [direction, setDirection] = useState('newest')
 
   useEffect(() => {
@@ -493,10 +597,11 @@ function PublicProfile() {
       setLoading(true)
       setError('')
       setDocumentError('')
+      setSectionError('')
       setDirection('newest')
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
-        .select('id, slug, display_name, headline, bio, avatar_url, is_public')
+        .select('id, slug, display_name, headline, bio, avatar_url, is_public, section_order')
         .eq('slug', slug)
         .eq('is_public', true)
         .maybeSingle()
@@ -511,11 +616,13 @@ function PublicProfile() {
         setProfile(null)
         setCertificates([])
         setDocuments([])
+        setCustomSections([])
+        setSectionEntries([])
         setLoading(false)
         return
       }
 
-      const [certificateResult, documentResult] = await Promise.all([
+      const [certificateResult, documentResult, customSectionResult] = await Promise.all([
         supabase
           .from('certificates')
           .select('id, title, issuer_name, description, start_date, issue_date, expiry_date, grading_system, grade_result, completion_status, verification_url, certificate_url, kind, date_display, certificate_credentials(credential_id, is_public), certificate_documents(id, label, url, thumbnail_url, is_public, sort_order)')
@@ -529,7 +636,22 @@ function PublicProfile() {
           .eq('profile_id', profileData.id)
           .eq('is_public', true)
           .order('created_at', { ascending: false }),
+        supabase
+          .from('profile_sections')
+          .select('id, title, is_public, created_at')
+          .eq('profile_id', profileData.id)
+          .eq('is_public', true)
+          .order('created_at', { ascending: true }),
       ])
+
+      if (!active) return
+      const sectionEntryResult = await supabase
+        .from('profile_section_entries')
+        .select('id, profile_id, section_key, custom_section_id, title, value, issuer_name, description, url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
+        .eq('profile_id', profileData.id)
+        .eq('is_public', true)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false })
 
       if (!active) return
       if (certificateResult.error) {
@@ -542,6 +664,14 @@ function PublicProfile() {
           setDocumentError('Profile documents could not be loaded. The timeline is still available.')
         } else {
           setDocuments(documentResult.data || [])
+        }
+        if (customSectionResult.error || sectionEntryResult.error) {
+          setSectionError('Additional profile sections could not be loaded. The timeline and documents are still available.')
+          setCustomSections([])
+          setSectionEntries([])
+        } else {
+          setCustomSections(customSectionResult.data || [])
+          setSectionEntries(sectionEntryResult.data || [])
         }
       }
       setLoading(false)
@@ -562,23 +692,22 @@ function PublicProfile() {
     )
   }
 
-  const orderedCertificates = [...certificates].sort((first, second) => {
-    return compareTimelineDates(first, second, direction)
-  })
-  const yearGroups = orderedCertificates.reduce((groups, certificate) => {
-    const timelineDate = getCertificateTimelineDate(certificate)
-    const year = timelineDate ? timelineDate.slice(0, 4) : 'Undated'
-    if (!groups[year]) groups[year] = []
-    groups[year].push(certificate)
-    return groups
-  }, {})
-  const orderedYearGroups = Object.entries(yearGroups).sort(([firstYear], [secondYear]) => {
-    if (firstYear === 'Undated') return 1
-    if (secondYear === 'Undated') return -1
-    return direction === 'oldest'
-      ? Number(firstYear) - Number(secondYear)
-      : Number(secondYear) - Number(firstYear)
-  })
+  const visibleSections = getOrderedProfileSections(profile.section_order, customSections)
+  const sectionsById = new Map(customSections.map((section) => [section.id, section]))
+  const timelineSectionEntries = sectionEntries
+    .filter((entry) => entry.show_in_timeline)
+    .map((entry) => ({
+      ...entry,
+      id: `section-entry-${entry.id}`,
+      kind: 'section_entry',
+      description: entry.value || entry.description,
+      certificate_url: entry.url,
+      verification_url: '',
+      certificate_documents: [],
+      section_title: sectionsById.get(entry.custom_section_id)?.title
+        || BUILT_IN_PROFILE_SECTIONS.find((section) => section.section_key === entry.section_key)?.title,
+    }))
+  const timelineEntries = [...certificates, ...timelineSectionEntries]
 
   return (
     <main className="public-page">
@@ -600,102 +729,179 @@ function PublicProfile() {
       </header>
 
       {documentError && <p className="error" role="alert">{documentError}</p>}
+      {sectionError && <p className="error" role="alert">{sectionError}</p>}
 
-      <section className="public-timeline" aria-label="Learning timeline">
-        <div className="public-timeline-heading">
-          <div>
-            <h2>Learning timeline</h2>
-            <p>{certificates.length} public {certificates.length === 1 ? 'item' : 'items'}</p>
-          </div>
-          <div className="sort-toggle" role="group" aria-label="Timeline order">
-            <button type="button" aria-pressed={direction === 'oldest'} onClick={() => setDirection('oldest')}>Oldest first</button>
-            <button type="button" aria-pressed={direction === 'newest'} onClick={() => setDirection('newest')}>Newest first</button>
-          </div>
-        </div>
-
-        {orderedCertificates.length === 0 ? (
-          <p className="public-empty">No public timeline entries yet.</p>
-        ) : (
-          orderedYearGroups.map(([year, yearCertificates]) => (
-            <section className="timeline-year-group" key={year}>
-              <h3 className="timeline-year">{year}</h3>
-              {yearCertificates.map((certificate) => {
-                const documents = (certificate.certificate_documents || [])
-                  .filter((document) => document.is_public && isHttpUrl(document.url))
-                  .sort((first, second) => first.sort_order - second.sort_order)
-                const hasVerificationLink = isHttpUrl(certificate.verification_url)
-
-                return (
-                  <article className="timeline-row" key={certificate.id}>
-                    <div className="timeline-date">
-                      {formatCertificateTimelineDate(certificate)}
-                    </div>
-                    <div className="timeline-rail" aria-hidden="true"><span /></div>
-                    <div className="timeline-card">
-                      <div className="timeline-card-content">
-                        <h4>{certificate.title}</h4>
-                        {certificate.kind === 'document' && <p className="trust-label">Document</p>}
-                        {certificate.issuer_name && <p className="timeline-issuer">{certificate.issuer_name}</p>}
-                        {certificate.expiry_date && (
-                          <p className="timeline-expiry">
-                            Expires {formatCertificateDate(certificate.expiry_date, 'full')}
-                          </p>
-                        )}
-                        {certificate.description && <p className="certificate-description">{certificate.description}</p>}
-                        {certificate.credential_id_public && certificate.credential_id && (
-                          <p className="credential-id">Credential ID: {certificate.credential_id}</p>
-                        )}
-                        {(certificate.grading_system || certificate.grade_result) && (
-                          <p className="grade-result">
-                            {certificate.grading_system ? `${certificate.grading_system}: ` : ''}{certificate.grade_result}
-                          </p>
-                        )}
-                        {certificate.completion_status && (
-                          <p className="completion-status">{formatCompletionStatus(certificate.completion_status)}</p>
-                        )}
-                        {hasVerificationLink && <p className="trust-label">Verification link provided</p>}
-                        <div className="timeline-actions">
-                          {hasVerificationLink && (
-                            <a className="verify-button" href={certificate.verification_url} target="_blank" rel="noopener noreferrer">Verify</a>
-                          )}
-                          {isHttpUrl(certificate.certificate_url) && (
-                            <a href={certificate.certificate_url} target="_blank" rel="noopener noreferrer">
-                              Open {certificate.kind === 'document' ? 'document' : 'certificate'}
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                      {documents.length > 0 && (
-                        <div className="timeline-documents" aria-label="Shared certificate documents">
-                          {documents.map((document) => <PublicDocument key={document.id} document={document} />)}
-                        </div>
-                      )}
-                    </div>
-                  </article>
-                )
-              })}
-            </section>
-          ))
-        )}
-      </section>
-
-      {documents.length > 0 && (
-        <section className="public-profile-documents" aria-label="Public profile documents">
-          <h2>Documents</h2>
-          <div className="profile-document-list">
-            {documents.map((document) => (
-              <article className="profile-document" key={document.id}>
-                <PublicDocument document={document} />
-                <div>
-                  <h3>{document.title}</h3>
-                  {document.description && <p>{document.description}</p>}
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
+      {visibleSections.map((section) => {
+        if (section.section_type === 'timeline') {
+          return (
+            <PublicTimelineSection
+              key={section.section_key}
+              section={section}
+              entries={timelineEntries}
+              direction={direction}
+              setDirection={setDirection}
+            />
+          )
+        }
+        if (section.section_type === 'documents') {
+          return documents.length > 0 ? (
+            <PublicProfileDocumentsSection key={section.section_key} section={section} documents={documents} />
+          ) : null
+        }
+        const entries = sectionEntries.filter((entry) => entry.section_key === section.section_key)
+        if (entries.length === 0) return null
+        return <PublicProfileEntriesSection key={section.section_key} section={section} entries={entries} />
+      })}
     </main>
+  )
+}
+
+function PublicTimelineSection({ section, entries, direction, setDirection }) {
+  const orderedEntries = [...entries].sort((first, second) => compareTimelineDates(first, second, direction))
+  const yearGroups = orderedEntries.reduce((groups, entry) => {
+    const timelineDate = getCertificateTimelineDate(entry)
+    const year = timelineDate ? timelineDate.slice(0, 4) : 'Undated'
+    if (!groups[year]) groups[year] = []
+    groups[year].push(entry)
+    return groups
+  }, {})
+  const orderedYearGroups = Object.entries(yearGroups).sort(([firstYear], [secondYear]) => {
+    if (firstYear === 'Undated') return 1
+    if (secondYear === 'Undated') return -1
+    return direction === 'oldest'
+      ? Number(firstYear) - Number(secondYear)
+      : Number(secondYear) - Number(firstYear)
+  })
+
+  return (
+    <section className="public-timeline" aria-label={section.title}>
+      <div className="public-timeline-heading">
+        <div>
+          <h2>{section.title}</h2>
+          <p>{entries.length} public {entries.length === 1 ? 'item' : 'items'}</p>
+        </div>
+        <div className="sort-toggle" role="group" aria-label="Timeline order">
+          <button type="button" aria-pressed={direction === 'oldest'} onClick={() => setDirection('oldest')}>Oldest first</button>
+          <button type="button" aria-pressed={direction === 'newest'} onClick={() => setDirection('newest')}>Newest first</button>
+        </div>
+      </div>
+
+      {orderedEntries.length === 0 ? (
+        <p className="public-empty">No public timeline entries yet.</p>
+      ) : (
+        orderedYearGroups.map(([year, yearEntries]) => (
+          <section className="timeline-year-group" key={year}>
+            <h3 className="timeline-year">{year}</h3>
+            {yearEntries.map((entry) => {
+              const documents = (entry.certificate_documents || [])
+                .filter((document) => document.is_public && isHttpUrl(document.url))
+                .sort((first, second) => first.sort_order - second.sort_order)
+              const hasVerificationLink = isHttpUrl(entry.verification_url)
+
+              return (
+                <article className="timeline-row" key={entry.id}>
+                  <div className="timeline-date">{formatCertificateTimelineDate(entry)}</div>
+                  <div className="timeline-rail" aria-hidden="true"><span /></div>
+                  <div className="timeline-card">
+                    <div className="timeline-card-content">
+                      <h4>{entry.title}</h4>
+                      {entry.kind === 'document' && <p className="trust-label">Document</p>}
+                      {entry.section_title && <p className="trust-label">{entry.section_title}</p>}
+                      {entry.issuer_name && <p className="timeline-issuer">{entry.issuer_name}</p>}
+                      {entry.expiry_date && (
+                        <p className="timeline-expiry">
+                          Expires {formatCertificateDate(entry.expiry_date, 'full')}
+                        </p>
+                      )}
+                      {entry.description && <p className="certificate-description">{entry.description}</p>}
+                      {entry.credential_id_public && entry.credential_id && (
+                        <p className="credential-id">Credential ID: {entry.credential_id}</p>
+                      )}
+                      {(entry.grading_system || entry.grade_result) && (
+                        <p className="grade-result">
+                          {entry.grading_system ? `${entry.grading_system}: ` : ''}{entry.grade_result}
+                        </p>
+                      )}
+                      {entry.completion_status && (
+                        <p className="completion-status">{formatCompletionStatus(entry.completion_status)}</p>
+                      )}
+                      {hasVerificationLink && <p className="trust-label">Verification link provided</p>}
+                      <div className="timeline-actions">
+                        {hasVerificationLink && (
+                          <a className="verify-button" href={entry.verification_url} target="_blank" rel="noopener noreferrer">Verify</a>
+                        )}
+                        {isHttpUrl(entry.certificate_url) && (
+                          <a href={entry.certificate_url} target="_blank" rel="noopener noreferrer">
+                            {entry.kind === 'section_entry'
+                              ? 'Open link'
+                              : `Open ${entry.kind === 'document' ? 'document' : 'certificate'}`}
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                    {documents.length > 0 && (
+                      <div className="timeline-documents" aria-label="Shared certificate documents">
+                        {documents.map((document) => <PublicDocument key={document.id} document={document} />)}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </section>
+        ))
+      )}
+    </section>
+  )
+}
+
+function PublicProfileDocumentsSection({ section, documents }) {
+  return (
+    <section className="public-profile-documents" aria-label={section.title}>
+      <h2>{section.title}</h2>
+      <div className="profile-document-list">
+        {documents.map((document) => (
+          <article className="profile-document" key={document.id}>
+            <PublicDocument document={document} />
+            <div>
+              <h3>{document.title}</h3>
+              {document.description && <p>{document.description}</p>}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function PublicProfileEntriesSection({ section, entries }) {
+  return (
+    <section className="public-profile-section" aria-label={section.title}>
+      <h2>{section.title}</h2>
+      <div className="public-profile-entry-list">
+        {entries.map((entry) => (
+          <article className="public-profile-entry" key={entry.id}>
+            <div>
+              <h3>{entry.title}</h3>
+              {entry.value && <p>{entry.value}</p>}
+              {entry.issuer_name && <p className="timeline-issuer">{entry.issuer_name}</p>}
+              {entry.description && <p>{entry.description}</p>}
+              {(entry.start_date || entry.issue_date) && (
+                <p className="certificate-meta">{formatCertificateTimelineDate(entry)}</p>
+              )}
+              {entry.expiry_date && (
+                <p className="timeline-expiry">Expires {formatCertificateDate(entry.expiry_date, 'full')}</p>
+              )}
+              {isHttpUrl(entry.url) && (
+                <a href={entry.url} target="_blank" rel="noopener noreferrer">
+                  {section.section_type === 'personal_information' ? 'Open link' : 'View credential or details'}
+                </a>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -803,6 +1009,614 @@ function scrollToEditor(formElement, focusElement) {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   formElement.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
   focusElement?.focus({ preventScroll: true })
+}
+
+function ProfileSectionsManager({ profile, sections, onSectionsChange, onOrderChange, loadError }) {
+  const [newSectionTitle, setNewSectionTitle] = useState('')
+  const [customTitles, setCustomTitles] = useState({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const draggedSectionKey = useRef(null)
+
+  async function persistOrder(nextSections) {
+    if (!profile) return false
+    setBusy(true)
+    setError('')
+    const sectionOrder = nextSections.map((section) => section.section_key)
+    const { error: saveError } = await supabase
+      .from('profiles')
+      .update({ section_order: sectionOrder })
+      .eq('id', profile.id)
+    setBusy(false)
+
+    if (saveError) {
+      setError(saveError.message)
+      return false
+    }
+
+    onOrderChange(sectionOrder)
+    return true
+  }
+
+  async function moveSection(sectionKey, targetIndex) {
+    const currentIndex = sections.findIndex((section) => section.section_key === sectionKey)
+    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= sections.length || currentIndex === targetIndex) return
+    const nextSections = [...sections]
+    const [section] = nextSections.splice(currentIndex, 1)
+    nextSections.splice(targetIndex, 0, section)
+    await persistOrder(nextSections)
+  }
+
+  async function addCustomSection(event) {
+    event.preventDefault()
+    setError('')
+    if (!profile) {
+      setError('Save your profile before adding custom sections.')
+      return
+    }
+    if (!newSectionTitle.trim()) {
+      setError('Enter a name for your custom section.')
+      return
+    }
+
+    setBusy(true)
+    const { data: section, error: insertError } = await supabase
+      .from('profile_sections')
+      .insert({ profile_id: profile.id, title: newSectionTitle.trim() })
+      .select('id, title, is_public, created_at')
+      .single()
+
+    if (insertError) {
+      setBusy(false)
+      setError(insertError.message)
+      return
+    }
+
+    const nextSections = [...sections, {
+      ...section,
+      section_key: `custom:${section.id}`,
+      section_type: 'custom',
+    }]
+    const sectionOrder = nextSections.map((item) => item.section_key)
+    const { error: orderError } = await supabase
+      .from('profiles')
+      .update({ section_order: sectionOrder })
+      .eq('id', profile.id)
+
+    if (orderError) {
+      const { error: cleanupError } = await supabase
+        .from('profile_sections')
+        .delete()
+        .eq('id', section.id)
+        .eq('profile_id', profile.id)
+      setBusy(false)
+      setError(cleanupError
+        ? `${orderError.message} The new section could not be removed: ${cleanupError.message}`
+        : orderError.message)
+      return
+    }
+
+    onSectionsChange((current) => [...current, section])
+    onOrderChange(sectionOrder)
+    setNewSectionTitle('')
+    setBusy(false)
+  }
+
+  async function saveCustomSection(section, updates) {
+    setError('')
+    const { error: updateError } = await supabase
+      .from('profile_sections')
+      .update(updates)
+      .eq('id', section.id)
+      .eq('profile_id', profile.id)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    onSectionsChange((current) => current.map((item) => (
+      item.id === section.id ? { ...item, ...updates } : item
+    )))
+    if (updates.title) {
+      setCustomTitles((current) => {
+        const next = { ...current }
+        delete next[section.id]
+        return next
+      })
+    }
+  }
+
+  async function deleteCustomSection(section) {
+    if (!window.confirm(`Delete “${section.title}” and all its entries?`)) return
+    setBusy(true)
+    setError('')
+    const { error: deleteError } = await supabase
+      .from('profile_sections')
+      .delete()
+      .eq('id', section.id)
+      .eq('profile_id', profile.id)
+
+    if (deleteError) {
+      setBusy(false)
+      setError(deleteError.message)
+      return
+    }
+
+    const nextSections = sections.filter((item) => item.id !== section.id)
+    const sectionOrder = nextSections.map((item) => item.section_key)
+    const { error: orderError } = await supabase
+      .from('profiles')
+      .update({ section_order: sectionOrder })
+      .eq('id', profile.id)
+    onSectionsChange((current) => current.filter((item) => item.id !== section.id))
+    if (!orderError) onOrderChange(sectionOrder)
+    setBusy(false)
+    if (orderError) setError(`Section deleted, but its saved order could not be updated: ${orderError.message}`)
+  }
+
+  function handleDrop(event, targetKey) {
+    event.preventDefault()
+    const draggedKey = draggedSectionKey.current
+    draggedSectionKey.current = null
+    if (draggedKey && draggedKey !== targetKey) {
+      const targetIndex = sections.findIndex((section) => section.section_key === targetKey)
+      moveSection(draggedKey, targetIndex)
+    }
+  }
+
+  return (
+    <section className="certificate-section section-manager" id="public-section-order">
+      <div className="section-heading">
+        <div>
+          <h2>Arrange public profile sections</h2>
+          <p>Drag sections or use the arrow buttons. This order is used on your public profile.</p>
+        </div>
+      </div>
+
+      {loadError && <p className="error" role="alert">{loadError}</p>}
+      {!profile && <p className="notice">Save your profile first to arrange or add sections.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      {profile && (
+        <ol className="section-order-list">
+          {sections.map((section, index) => {
+            const isCustom = section.section_type === 'custom'
+            const currentTitle = customTitles[section.id] ?? section.title
+            return (
+              <li
+                className="section-order-row"
+                key={section.section_key}
+                draggable={!busy}
+                onDragStart={() => { draggedSectionKey.current = section.section_key }}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => handleDrop(event, section.section_key)}
+                onDragEnd={() => { draggedSectionKey.current = null }}
+              >
+                <span className="section-drag-handle" aria-hidden="true">⋮⋮</span>
+                <div className="section-order-details">
+                  {isCustom ? (
+                    <>
+                      <label>
+                        Section name
+                        <input
+                          type="text"
+                          value={currentTitle}
+                          maxLength={80}
+                          onChange={(event) => setCustomTitles((current) => ({
+                            ...current,
+                            [section.id]: event.target.value,
+                          }))}
+                          disabled={busy}
+                        />
+                      </label>
+                      <label className="checkbox-label section-public-toggle">
+                        <input
+                          type="checkbox"
+                          checked={section.is_public}
+                          onChange={(event) => saveCustomSection(section, { is_public: event.target.checked })}
+                          disabled={busy}
+                        />
+                        Show this section on my public profile
+                      </label>
+                    </>
+                  ) : (
+                    <>
+                      <strong>{section.title}</strong>
+                      <span className="section-order-hint">Visibility is controlled by its entries.</span>
+                    </>
+                  )}
+                </div>
+                <div className="section-order-actions">
+                  <button
+                    type="button"
+                    className="secondary-small-button"
+                    aria-label={`Move ${section.title} up`}
+                    onClick={() => moveSection(section.section_key, index - 1)}
+                    disabled={busy || index === 0}
+                  >↑</button>
+                  <button
+                    type="button"
+                    className="secondary-small-button"
+                    aria-label={`Move ${section.title} down`}
+                    onClick={() => moveSection(section.section_key, index + 1)}
+                    disabled={busy || index === sections.length - 1}
+                  >↓</button>
+                  {isCustom && (
+                    <>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        disabled={busy || !currentTitle.trim() || currentTitle.trim() === section.title}
+                        onClick={() => saveCustomSection(section, { title: currentTitle.trim() })}
+                      >Save name</button>
+                      <button
+                        type="button"
+                        className="secondary-small-button danger-button"
+                        disabled={busy}
+                        onClick={() => deleteCustomSection(section)}
+                      >Delete</button>
+                    </>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+
+      {profile && (
+        <form className="add-custom-section-form" onSubmit={addCustomSection}>
+          <label>
+            Add a custom section
+            <input
+              type="text"
+              value={newSectionTitle}
+              onChange={(event) => setNewSectionTitle(event.target.value)}
+              placeholder="For example, Volunteer Work"
+              maxLength={80}
+              required
+              disabled={busy}
+            />
+          </label>
+          <button type="submit" className="primary-button" disabled={busy}>
+            {busy ? 'Saving…' : 'Add section'}
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}
+
+function createEmptyProfileSectionEntry() {
+  return {
+    title: '',
+    value: '',
+    issuer_name: '',
+    description: '',
+    url: '',
+    start_date: '',
+    issue_date: '',
+    expiry_date: '',
+    date_display: 'month',
+    is_public: false,
+    show_in_timeline: false,
+  }
+}
+
+function ProfileSectionEntries({ profile, section }) {
+  const [entries, setEntries] = useState([])
+  const [loadingList, setLoadingList] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingId, setEditingId] = useState(null)
+  const [form, setForm] = useState(createEmptyProfileSectionEntry)
+  const [error, setError] = useState('')
+  const [listError, setListError] = useState('')
+  const formRef = useRef(null)
+  const titleInputRef = useRef(null)
+  const isPersonalInformation = section.section_type === 'personal_information'
+
+  async function loadEntries() {
+    if (!profile) {
+      setLoadingList(false)
+      return
+    }
+    setLoadingList(true)
+    setListError('')
+    const { data, error: loadError } = await supabase
+      .from('profile_section_entries')
+      .select('id, title, value, issuer_name, description, url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
+      .eq('profile_id', profile.id)
+      .eq('section_key', section.section_key)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false })
+    setLoadingList(false)
+    if (loadError) {
+      setListError(loadError.message)
+      return
+    }
+    setEntries(data || [])
+  }
+
+  useEffect(() => {
+    loadEntries()
+  }, [profile?.id, section.section_key])
+
+  useEffect(() => {
+    if (formOpen) scrollToEditor(formRef.current, titleInputRef.current)
+  }, [formOpen, editingId])
+
+  function startNewEntry() {
+    setEditingId(null)
+    setForm(createEmptyProfileSectionEntry())
+    setError('')
+    setFormOpen(true)
+  }
+
+  function editEntry(entry) {
+    setEditingId(entry.id)
+    setForm({
+      ...createEmptyProfileSectionEntry(),
+      ...entry,
+      value: entry.value || '',
+      issuer_name: entry.issuer_name || '',
+      description: entry.description || '',
+      url: entry.url || '',
+      start_date: entry.start_date || '',
+      issue_date: entry.issue_date || '',
+      expiry_date: entry.expiry_date || '',
+    })
+    setError('')
+    setFormOpen(true)
+  }
+
+  async function saveEntry(event) {
+    event.preventDefault()
+    setError('')
+    if (!profile) {
+      setError('Save your profile before adding section entries.')
+      return
+    }
+    if (!form.title.trim()) {
+      setError(isPersonalInformation ? 'Information label is required.' : 'Entry title is required.')
+      return
+    }
+    if (isPersonalInformation && !form.value.trim()) {
+      setError('Enter the information for this label.')
+      return
+    }
+    if (form.url.trim() && !isHttpUrl(form.url.trim())) {
+      setError('Links must start with http:// or https://.')
+      return
+    }
+
+    setSaving(true)
+    const entryData = {
+      profile_id: profile.id,
+      section_key: section.section_key,
+      custom_section_id: section.section_type === 'custom' ? section.id : null,
+      title: form.title.trim(),
+      value: isPersonalInformation ? form.value.trim() : null,
+      issuer_name: isPersonalInformation ? null : form.issuer_name.trim() || null,
+      description: isPersonalInformation ? null : form.description.trim() || null,
+      url: form.url.trim() || null,
+      start_date: isPersonalInformation ? null : form.start_date || null,
+      issue_date: form.issue_date || null,
+      expiry_date: isPersonalInformation ? null : form.expiry_date || null,
+      date_display: form.date_display,
+      is_public: form.is_public,
+      show_in_timeline: form.show_in_timeline,
+    }
+    const result = editingId
+      ? await supabase.from('profile_section_entries').update(entryData).eq('id', editingId).eq('profile_id', profile.id)
+      : await supabase.from('profile_section_entries').insert(entryData)
+    setSaving(false)
+    if (result.error) {
+      setError(result.error.message)
+      return
+    }
+    setFormOpen(false)
+    setEditingId(null)
+    setForm(createEmptyProfileSectionEntry())
+    await loadEntries()
+  }
+
+  async function deleteEntry(entry) {
+    if (!window.confirm(`Delete “${entry.title}” from ${section.title}?`)) return
+    const { error: deleteError } = await supabase
+      .from('profile_section_entries')
+      .delete()
+      .eq('id', entry.id)
+      .eq('profile_id', profile.id)
+    if (deleteError) {
+      setListError(deleteError.message)
+      return
+    }
+    if (editingId === entry.id) {
+      setEditingId(null)
+      setForm(createEmptyProfileSectionEntry())
+      setFormOpen(false)
+    }
+    await loadEntries()
+  }
+
+  const addButtonText = isPersonalInformation
+    ? 'Add information'
+    : section.section_type === 'professional_certifications'
+      ? 'Add professional certification'
+      : section.section_type === 'other_certifications'
+        ? 'Add other certification'
+        : 'Add item'
+
+  return (
+    <section className="certificate-section" id={getDashboardSectionId(section)}>
+      <div className="section-heading">
+        <div>
+          <h2>{section.title}</h2>
+          <p>
+            {isPersonalInformation
+              ? 'Add profile information separately from your learning timeline.'
+              : 'Manage these entries separately, and choose individually whether to include each one in your learning timeline.'}
+          </p>
+        </div>
+        {!formOpen && profile && (
+          <button type="button" className="primary-button" onClick={startNewEntry}>{addButtonText}</button>
+        )}
+      </div>
+
+      {!profile && <p className="notice">Save your profile first to add entries here.</p>}
+      {listError && <p className="error" role="alert">{listError}</p>}
+      {loadingList ? (
+        <p className="notice">Loading entries…</p>
+      ) : entries.length > 0 ? (
+        <div className="certificate-list">
+          {entries.map((entry) => (
+            <article className="certificate-row" key={entry.id}>
+              <div className="certificate-row-content">
+                <h3>{entry.title}</h3>
+                {isPersonalInformation ? (
+                  <p className="certificate-meta">{entry.value}</p>
+                ) : (
+                  <>
+                    {entry.issuer_name && <p className="certificate-meta">{entry.issuer_name}</p>}
+                    {entry.description && <p className="certificate-meta">{entry.description}</p>}
+                    {(entry.start_date || entry.issue_date) && (
+                      <p className="certificate-meta">{formatCertificateTimelineDate(entry)}</p>
+                    )}
+                    {entry.expiry_date && (
+                      <p className="certificate-meta">Expires {formatCertificateDate(entry.expiry_date, 'full')}</p>
+                    )}
+                  </>
+                )}
+                <p className="visibility-status">
+                  {entry.is_public ? 'Public' : 'Private'}
+                  {entry.show_in_timeline ? ' · Included in timeline' : ''}
+                </p>
+                {isHttpUrl(entry.url) && (
+                  <div className="certificate-links">
+                    <a href={entry.url} target="_blank" rel="noopener noreferrer">Open link</a>
+                  </div>
+                )}
+              </div>
+              <div className="row-actions">
+                <button type="button" className="text-button" onClick={() => editEntry(entry)}>Edit</button>
+                <button type="button" className="text-button danger-button" onClick={() => deleteEntry(entry)}>Delete</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        !formOpen && <p className="empty-state">No entries in this section yet.</p>
+      )}
+
+      {formOpen && (
+        <form className="certificate-form" ref={formRef} onSubmit={saveEntry}>
+          <h3>{editingId ? `Edit ${isPersonalInformation ? 'information' : 'entry'}` : addButtonText}</h3>
+          <div className="form-grid">
+            <label>
+              {isPersonalInformation ? 'Label' : 'Title'}
+              <input
+                ref={titleInputRef}
+                value={form.title}
+                onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
+                maxLength={160}
+                required
+              />
+            </label>
+            {isPersonalInformation ? (
+              <label className="full-width-field">
+                Information
+                <textarea
+                  value={form.value}
+                  onChange={(event) => setForm((current) => ({ ...current, value: event.target.value }))}
+                  maxLength={2000}
+                  rows={3}
+                  required
+                />
+              </label>
+            ) : (
+              <>
+                <label>
+                  Issuer or organization (optional)
+                  <input
+                    value={form.issuer_name}
+                    onChange={(event) => setForm((current) => ({ ...current, issuer_name: event.target.value }))}
+                    maxLength={160}
+                  />
+                </label>
+                <label className="full-width-field">
+                  Description (optional)
+                  <textarea
+                    value={form.description}
+                    onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
+                    maxLength={2000}
+                    rows={3}
+                  />
+                </label>
+                {!isPersonalInformation && (
+                  <>
+                    <label>
+                      From date (optional)
+                      <input type="date" value={form.start_date} onChange={(event) => setForm((current) => ({ ...current, start_date: event.target.value }))} />
+                    </label>
+                    <label>
+                      Certified / to date (optional)
+                      <input type="date" value={form.issue_date} onChange={(event) => setForm((current) => ({ ...current, issue_date: event.target.value }))} />
+                    </label>
+                    <label>
+                      Expiry date (optional)
+                      <input type="date" value={form.expiry_date} onChange={(event) => setForm((current) => ({ ...current, expiry_date: event.target.value }))} />
+                    </label>
+                  </>
+                )}
+              </>
+            )}
+            {isPersonalInformation && (
+              <label>
+                Date (optional)
+                <input type="date" value={form.issue_date} onChange={(event) => setForm((current) => ({ ...current, issue_date: event.target.value }))} />
+              </label>
+            )}
+            <label>
+              Link (optional)
+              <input
+                type="url"
+                value={form.url}
+                onChange={(event) => setForm((current) => ({ ...current, url: event.target.value }))}
+                placeholder="https://..."
+              />
+            </label>
+            <label>
+              Timeline date display
+              <select value={form.date_display} onChange={(event) => setForm((current) => ({ ...current, date_display: event.target.value }))}>
+                <option value="full">Full date</option>
+                <option value="month">Month and year</option>
+                <option value="year">Year only</option>
+              </select>
+            </label>
+          </div>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={form.is_public} onChange={(event) => setForm((current) => ({ ...current, is_public: event.target.checked }))} />
+            Show this item on my public profile
+          </label>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={form.show_in_timeline} onChange={(event) => setForm((current) => ({ ...current, show_in_timeline: event.target.checked }))} />
+            Also include this item in my learning timeline
+          </label>
+          <p className="privacy-warning">New items are private by default. Timeline entries are public only when both options are enabled.</p>
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="form-actions">
+            <button type="submit" className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save entry'}</button>
+            <button
+              type="button"
+              className="secondary-small-button"
+              disabled={saving}
+              onClick={() => { setEditingId(null); setForm(createEmptyProfileSectionEntry()); setFormOpen(false); setError('') }}
+            >Cancel</button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
 }
 
 function CertificatesSection({ profile }) {
