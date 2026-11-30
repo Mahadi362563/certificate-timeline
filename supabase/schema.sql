@@ -28,7 +28,7 @@ create table if not exists public.certificates (
   grade_result text,
   completion_status text check (completion_status in ('passed', 'pursuing', 'partial')),
   trust_level text not null default 'self_reported',
-  kind text not null default 'certificate' check (kind in ('certificate', 'milestone')),
+  kind text not null default 'certificate' check (kind in ('certificate', 'milestone', 'document')),
   is_public boolean not null default false,
   date_display text not null default 'month' check (date_display in ('full', 'month', 'year'))
 );
@@ -52,6 +52,23 @@ create table if not exists public.certificate_documents (
   )
 );
 
+create table if not exists public.profile_documents (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null,
+  description text,
+  url text not null,
+  thumbnail_url text,
+  is_public boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint profile_documents_http_url check (
+    url ~* '^https?://' and (thumbnail_url is null or thumbnail_url ~* '^https?://')
+  )
+);
+
+create index if not exists profile_documents_profile_created_idx
+  on public.profile_documents (profile_id, created_at desc);
+
 create table if not exists public.skills (
   id uuid primary key default gen_random_uuid(),
   name text unique not null
@@ -67,11 +84,14 @@ alter table public.profiles enable row level security;
 alter table public.certificates enable row level security;
 alter table public.certificate_credentials enable row level security;
 alter table public.certificate_documents enable row level security;
+alter table public.profile_documents enable row level security;
 alter table public.skills enable row level security;
 alter table public.certificate_skills enable row level security;
 
 grant select on public.certificate_credentials to anon, authenticated;
 grant insert, update, delete on public.certificate_credentials to authenticated;
+grant select on public.profile_documents to anon, authenticated;
+grant insert, update, delete on public.profile_documents to authenticated;
 
 create policy "Public profiles are readable"
   on public.profiles for select
@@ -197,6 +217,26 @@ create policy "Users manage documents on their certificates"
         and certificates.profile_id = auth.uid()
     )
   );
+
+create policy "Public profile documents are readable"
+  on public.profile_documents for select
+  using (
+    is_public = true
+    and exists (
+      select 1 from public.profiles
+      where profiles.id = profile_documents.profile_id
+        and profiles.is_public = true
+    )
+  );
+
+create policy "Users read their own profile documents"
+  on public.profile_documents for select
+  using (auth.uid() = profile_id);
+
+create policy "Users manage their own profile documents"
+  on public.profile_documents for all
+  using (auth.uid() = profile_id)
+  with check (auth.uid() = profile_id);
 
 create policy "Certificate skills are public when certificate is public"
   on public.certificate_skills for select

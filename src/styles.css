@@ -242,6 +242,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   border-bottom: 1px solid #d0d5dd;
 }
 
+.public-profile-signin {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 11px 16px;
+  border-radius: 6px;
+  background: #12675b;
+  color: white;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.public-profile-signin:hover { background: #194b44; }
+
 .public-avatar {
   width: 96px;
   height: 96px;
@@ -298,6 +312,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .public-status { width: min(680px, calc(100% - 40px)); margin: 12vh auto 0; color: #344054; line-height: 1.6; }
 .public-status h1 { margin-bottom: 8px; font-family: Georgia, "Times New Roman", serif; }
 .public-empty { padding: 24px 0; color: #667085; }
+.public-profile-documents { margin-top: 40px; padding-top: 28px; border-top: 1px solid #d0d5dd; }
+.public-profile-documents h2 { margin: 0 0 18px; font-size: 24px; }
+.profile-document-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.profile-document { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: start; gap: 12px; min-width: 0; }
+.profile-document .public-document { width: 110px; max-width: 110px; }
+.profile-document h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.profile-document p { margin: 6px 0 0; color: #667085; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(8px); }
@@ -322,9 +343,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .document-visibility { grid-template-columns: 18px auto !important; }
   .row-actions { justify-content: flex-start; }
   .public-page { width: min(100% - 28px, 700px); padding-top: 28px; }
-  .public-profile-header { align-items: flex-start; gap: 16px; }
+  .public-profile-header { align-items: flex-start; flex-wrap: wrap; gap: 16px; }
   .public-avatar { width: 68px; height: 68px; }
   .public-profile-header h1 { font-size: 28px; }
+  .public-profile-signin { margin-left: 0; }
   .public-headline { font-size: 16px; }
   .public-link-row { align-items: flex-start; }
   .copy-link-button { padding: 8px 9px; }
