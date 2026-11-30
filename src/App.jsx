@@ -488,7 +488,7 @@ function PublicProfile() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [documentError, setDocumentError] = useState('')
-  const [direction, setDirection] = useState('oldest')
+  const [direction, setDirection] = useState('newest')
 
   useEffect(() => {
     let active = true
@@ -497,6 +497,7 @@ function PublicProfile() {
       setLoading(true)
       setError('')
       setDocumentError('')
+      setDirection('newest')
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
         .select('id, slug, display_name, headline, bio, avatar_url, is_public')
@@ -524,7 +525,7 @@ function PublicProfile() {
           .select('id, title, issuer_name, description, issue_date, grading_system, grade_result, completion_status, verification_url, certificate_url, kind, date_display, certificate_credentials(credential_id, is_public), certificate_documents(id, label, url, thumbnail_url, is_public, sort_order)')
           .eq('profile_id', profileData.id)
           .eq('is_public', true)
-          .order('issue_date', { ascending: true, nullsFirst: false }),
+          .order('issue_date', { ascending: false, nullsFirst: false }),
         supabase
           .from('profile_documents')
           .select('id, title, description, url, thumbnail_url')
