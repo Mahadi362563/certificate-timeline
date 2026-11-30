@@ -343,6 +343,7 @@ function PublicProfile() {
   const [documents, setDocuments] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [documentError, setDocumentError] = useState('')
   const [direction, setDirection] = useState('oldest')
 
   useEffect(() => {
@@ -351,6 +352,7 @@ function PublicProfile() {
     async function loadPublicProfile() {
       setLoading(true)
       setError('')
+      setDocumentError('')
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
         .select('id, slug, display_name, headline, bio, avatar_url, is_public')
@@ -388,12 +390,17 @@ function PublicProfile() {
       ])
 
       if (!active) return
-      if (certificateResult.error || documentResult.error) {
+      if (certificateResult.error) {
         setError('This timeline could not be loaded. Please try again later.')
       } else {
         setProfile(profileData)
         setCertificates((certificateResult.data || []).map(addCredentialFields))
-        setDocuments(documentResult.data || [])
+        if (documentResult.error) {
+          setDocuments([])
+          setDocumentError('Profile documents could not be loaded. The timeline is still available.')
+        } else {
+          setDocuments(documentResult.data || [])
+        }
       }
       setLoading(false)
     }
@@ -451,6 +458,8 @@ function PublicProfile() {
         </div>
         <Link className="public-profile-signin" to="/signin">Create your own profile</Link>
       </header>
+
+      {documentError && <p className="error" role="alert">{documentError}</p>}
 
       <section className="public-timeline" aria-label="Learning timeline">
         <div className="public-timeline-heading">
