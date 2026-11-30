@@ -28,14 +28,106 @@ function SignIn() {
 
   return (
     <main className="auth-page">
-      <section className="auth-card">
-        <h1>Certificate Timeline</h1>
-        <p>Sign in to start building your public learning timeline.</p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button type="button" onClick={signInWithGoogle} disabled={loading}>
-          {loading ? 'Opening Google…' : 'Continue with Google'}
-        </button>
-      </section>
+      <div className="signin-shell">
+        <header className="signin-nav">
+          <Link className="signin-brand" to="/signin" aria-label="Certificate Timeline home">
+            <span className="signin-brand-mark" aria-hidden="true">CT</span>
+            <span>certificate <strong>timeline</strong></span>
+          </Link>
+          <p className="signin-nav-note"><span aria-hidden="true" /> Your learning, made visible</p>
+        </header>
+
+        <section className="signin-hero">
+          <div className="signin-copy">
+            <p className="signin-eyebrow"><span>01</span> YOUR JOURNEY, IN FOCUS</p>
+            <h1>Every step<br />adds to your <em>story.</em></h1>
+            <p className="signin-description">
+              Keep certificates, learning milestones and supporting documents in one
+              thoughtful profile you can share when you are ready.
+            </p>
+
+            {error && <p className="signin-error" role="alert">{error}</p>}
+            <button className="signin-google-button" type="button" onClick={signInWithGoogle} disabled={loading}>
+              <span className="signin-google-mark" aria-hidden="true">G</span>
+              <span>{loading ? 'Opening Google…' : 'Continue with Google'}</span>
+              <span className="signin-button-arrow" aria-hidden="true">→</span>
+            </button>
+            <p className="signin-secure-note">Secure sign-in with Google <span aria-hidden="true">·</span> No extra password to create</p>
+
+            <div className="signin-promise">
+              <span className="signin-promise-mark" aria-hidden="true">✓</span>
+              <p><strong>Your story. Your pace.</strong><br />Choose what to share and when.</p>
+            </div>
+          </div>
+
+          <div className="signin-visual">
+            <figure className="signin-photo-main">
+              <img
+                src="https://images.pexels.com/photos/1181406/pexels-photo-1181406.jpeg?auto=compress&cs=tinysrgb&w=1200"
+                alt="A group sharing ideas around a table"
+                loading="eager"
+                referrerPolicy="no-referrer"
+              />
+              <figcaption>
+                <span>PROGRESS, NOT PERFECTION</span>
+                <strong>Make room for<br />every next step.</strong>
+              </figcaption>
+            </figure>
+
+            <figure className="signin-photo-detail">
+              <img
+                src="https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=700&q=85"
+                alt="Colleagues collaborating on a laptop"
+                loading="lazy"
+                referrerPolicy="no-referrer"
+              />
+            </figure>
+
+            <div className="signin-milestone-card">
+              <span className="signin-milestone-icon" aria-hidden="true">✦</span>
+              <div>
+                <span className="signin-card-label">A MOMENT WORTH KEEPING</span>
+                <strong>Course completed</strong>
+                <small>Another step in your story</small>
+              </div>
+            </div>
+
+            <div className="signin-share-card">
+              <span className="signin-share-mark" aria-hidden="true">↗</span>
+              <span><strong>One thoughtful profile.</strong><br />Ready to share.</span>
+            </div>
+          </div>
+        </section>
+
+        <section className="signin-features" aria-label="What you can do with Certificate Timeline">
+          <article>
+            <span>01</span>
+            <div>
+              <h2>A clear timeline</h2>
+              <p>Bring learning milestones together in one easy-to-follow story.</p>
+            </div>
+          </article>
+          <article>
+            <span>02</span>
+            <div>
+              <h2>Documents, kept separate</h2>
+              <p>Show public documents below your timeline, not among its milestones.</p>
+            </div>
+          </article>
+          <article>
+            <span>03</span>
+            <div>
+              <h2>Share on your terms</h2>
+              <p>Choose what is public and share your profile with one link.</p>
+            </div>
+          </article>
+        </section>
+
+        <footer className="signin-footer">
+          <span>Certificate Timeline</span>
+          <span>Built for every next step.</span>
+        </footer>
+      </div>
     </main>
   )
 }
