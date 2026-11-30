@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from './supabaseClient'
 
@@ -142,7 +142,6 @@ function Dashboard({ session, onSignOut }) {
   const [profile, setProfile] = useState(undefined)
   const [displayName, setDisplayName] = useState('')
   const [slug, setSlug] = useState('')
-  const [slugEdited, setSlugEdited] = useState(false)
   const [headline, setHeadline] = useState('')
   const [bio, setBio] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
@@ -170,7 +169,6 @@ function Dashboard({ session, onSignOut }) {
       if (data) {
         setDisplayName(data.display_name || '')
         setSlug(data.slug || '')
-        setSlugEdited(true)
         setHeadline(data.headline || '')
         setBio(data.bio || '')
         setAvatarUrl(data.avatar_url || '')
@@ -198,6 +196,13 @@ function Dashboard({ session, onSignOut }) {
       : `learner-${session.user.id.slice(0, 6)}`
   }
 
+  function makeUniqueSlug(value) {
+    const baseSlug = makeSlug(value)
+    const suffix = session.user.id.replace(/-/g, '').slice(0, 8)
+    const baseLength = 30 - suffix.length - 1
+    return `${baseSlug.slice(0, baseLength).replace(/-+$/g, '')}-${suffix}`
+  }
+
   function isSafeWebUrl(value) {
     if (!value) return true
     try {
@@ -218,7 +223,8 @@ function Dashboard({ session, onSignOut }) {
       return
     }
 
-    const profileSlug = normalizeSlug(slug || makeSlug(displayName))
+    const customSlug = slug.trim()
+    const profileSlug = normalizeSlug(customSlug || makeSlug(displayName))
     if (!/^[a-z0-9-]{3,30}$/.test(profileSlug)) {
       setError('The profile URL name must use 3–30 lowercase letters, numbers, or hyphens.')
       return
@@ -241,26 +247,43 @@ function Dashboard({ session, onSignOut }) {
       is_public: isPublic,
     }
 
-    const { data, error: saveError } = await supabase
+    let { data, error: saveError } = await supabase
       .from('profiles')
       .upsert(profileData)
       .select()
       .single()
 
+    if (saveError?.code === '23505' && !customSlug) {
+      profileData.slug = makeUniqueSlug(displayName)
+      const retry = await supabase
+        .from('profiles')
+        .upsert(profileData)
+        .select()
+        .single()
+      data = retry.data
+      saveError = retry.error
+    }
+
     setLoading(false)
 
     if (saveError) {
-      setError(saveError.message)
+      if (saveError.code === '23505') {
+        setError(customSlug
+          ? 'That custom URL is already taken. Clear it to use an automatic URL, or choose another.'
+          : 'We could not create a unique URL automatically. Please choose a custom URL and try again.')
+      } else {
+        setError(saveError.message)
+      }
       return
     }
 
     setProfile(data)
-    setSlug(profileSlug)
-    setSlugEdited(true)
+    setSlug(data.slug)
+    setLinkCopied(false)
     setSaved(true)
   }
 
-  const previewSlug = slug || makeSlug(displayName)
+  const previewSlug = slug.trim() || (displayName.trim() ? makeSlug(displayName) : '')
 
   async function copyProfileLink() {
     if (!profile || profile.slug !== previewSlug) return
@@ -280,14 +303,44 @@ function Dashboard({ session, onSignOut }) {
     <main className="dashboard-page">
       <header className="dashboard-header">
         <div>
-          <h1>Dashboard</h1>
-          <p>{session.user.email}</p>
+          <p className="dashboard-eyebrow">YOUR LEARNING WORKSPACE</p>
+          <h1>{profile ? `Welcome back, ${profile.display_name}` : 'Build your profile'}</h1>
+          <p>Manage your profile, timeline, and documents in one place.</p>
         </div>
-        <button type="button" className="secondary-button" onClick={onSignOut}>Sign out</button>
+        <div className="dashboard-header-actions">
+          {profile?.is_public && (
+            <a
+              className="dashboard-view-button"
+              href={`${import.meta.env.BASE_URL}u/${profile.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View public profile <span aria-hidden="true">↗</span>
+            </a>
+          )}
+          <button type="button" className="secondary-button" onClick={onSignOut}>Sign out</button>
+        </div>
       </header>
 
-      <section className="profile-card">
-        <h2>{profile ? 'Edit profile' : 'Create your profile'}</h2>
+      <nav className="dashboard-nav" aria-label="Dashboard sections">
+        <a href="#profile-settings">Profile settings</a>
+        <a href="#timeline">Timeline</a>
+        <a href="#profile-documents">Profile documents</a>
+      </nav>
+
+      <section className="profile-card" id="profile-settings">
+        <div className="profile-card-heading">
+          <div>
+            <p className="dashboard-section-kicker">01 / YOUR PROFILE</p>
+            <h2>{profile ? 'Profile settings' : 'Create your profile'}</h2>
+            <p>Shape how people see your learning journey.</p>
+          </div>
+          {profile && (
+            <span className={`profile-status-badge${isPublic ? ' is-public' : ''}`}>
+              {isPublic ? 'Public profile' : 'Private profile'}
+            </span>
+          )}
+        </div>
 
         <form className="profile-form" onSubmit={saveProfile}>
           <label>
@@ -296,12 +349,8 @@ function Dashboard({ session, onSignOut }) {
               type="text"
               value={displayName}
               onChange={(event) => {
-                const value = event.target.value
-                setDisplayName(value)
-                if (!slugEdited) {
-                  setSlug(makeSlug(value))
-                  setLinkCopied(false)
-                }
+                setDisplayName(event.target.value)
+                setLinkCopied(false)
               }}
               maxLength={80}
               required
@@ -309,23 +358,26 @@ function Dashboard({ session, onSignOut }) {
           </label>
 
           <label>
-            Custom URL name (optional)
+            Custom profile URL (optional)
             <input
               type="text"
               value={slug}
               onChange={(event) => {
-                setSlugEdited(true)
                 setSlug(normalizeSlug(event.target.value))
                 setLinkCopied(false)
               }}
               maxLength={30}
               pattern={"[a-z0-9\\-]{3,30}"}
+              placeholder="Leave blank to use your name"
+              aria-describedby="profile-slug-help"
             />
+            <span className="field-help" id="profile-slug-help">
+              Optional. Leave it empty to use a unique link generated from your display name.
+            </span>
           </label>
-          <p className="field-help">Leave blank to create this from your display name. You can change it later.</p>
 
           {previewSlug && (
-            <div className="public-link">
+            <div className="public-link full-width-field">
               <span className="public-link-label">Your profile URL</span>
               <div className="public-link-row">
                 <a href={`${import.meta.env.BASE_URL}u/${previewSlug}`} target="_blank" rel="noopener noreferrer">
@@ -341,7 +393,7 @@ function Dashboard({ session, onSignOut }) {
             </div>
           )}
 
-          <label>
+          <label className="full-width-field">
             Headline
             <input
               type="text"
@@ -351,7 +403,7 @@ function Dashboard({ session, onSignOut }) {
             />
           </label>
 
-          <label>
+          <label className="full-width-field">
             Career summary (optional)
             <textarea
               value={bio}
@@ -716,6 +768,13 @@ function getTimelineKindLabel(kind) {
   return 'Certificate'
 }
 
+function scrollToEditor(formElement, focusElement) {
+  if (!formElement) return
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  formElement.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
+  focusElement?.focus({ preventScroll: true })
+}
+
 function CertificatesSection({ profile }) {
   const [certificates, setCertificates] = useState([])
   const [loadingList, setLoadingList] = useState(true)
@@ -725,6 +784,8 @@ function CertificatesSection({ profile }) {
   const [form, setForm] = useState(createEmptyCertificate)
   const [error, setError] = useState('')
   const [listError, setListError] = useState('')
+  const formRef = useRef(null)
+  const titleInputRef = useRef(null)
 
   async function loadCertificates() {
     if (!profile) {
@@ -752,6 +813,10 @@ function CertificatesSection({ profile }) {
   useEffect(() => {
     loadCertificates()
   }, [profile?.id])
+
+  useEffect(() => {
+    if (formOpen) scrollToEditor(formRef.current, titleInputRef.current)
+  }, [formOpen, editingId])
 
   function updateForm(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -947,7 +1012,7 @@ function CertificatesSection({ profile }) {
   }
 
   return (
-    <section className="certificate-section">
+    <section className="certificate-section" id="timeline">
       <div className="section-heading">
         <div>
           <h2>Timeline entries</h2>
@@ -1015,12 +1080,12 @@ function CertificatesSection({ profile }) {
       )}
 
       {formOpen && (
-        <form className="certificate-form" onSubmit={saveCertificate}>
+        <form className="certificate-form" ref={formRef} onSubmit={saveCertificate}>
           <h3>{editingId ? 'Edit timeline entry' : 'Add a timeline entry'}</h3>
           <div className="form-grid">
             <label>
               Title
-              <input value={form.title} onChange={(event) => updateForm('title', event.target.value)} maxLength={160} required />
+              <input ref={titleInputRef} value={form.title} onChange={(event) => updateForm('title', event.target.value)} maxLength={160} required />
             </label>
             <label>
               Issuer or organization
@@ -1175,6 +1240,8 @@ function ProfileDocumentsSection({ profile }) {
   const [form, setForm] = useState(createEmptyProfileDocument)
   const [error, setError] = useState('')
   const [listError, setListError] = useState('')
+  const formRef = useRef(null)
+  const titleInputRef = useRef(null)
 
   async function loadDocuments() {
     if (!profile) {
@@ -1201,6 +1268,10 @@ function ProfileDocumentsSection({ profile }) {
   useEffect(() => {
     loadDocuments()
   }, [profile?.id])
+
+  useEffect(() => {
+    if (formOpen) scrollToEditor(formRef.current, titleInputRef.current)
+  }, [formOpen, editingId])
 
   function startNewDocument() {
     setEditingId(null)
@@ -1265,7 +1336,7 @@ function ProfileDocumentsSection({ profile }) {
   }
 
   return (
-    <section className="certificate-section">
+    <section className="certificate-section" id="profile-documents">
       <div className="section-heading">
         <div>
           <h2>Profile documents</h2>
@@ -1321,12 +1392,12 @@ function ProfileDocumentsSection({ profile }) {
       )}
 
       {formOpen && (
-        <form className="certificate-form" onSubmit={saveDocument}>
+        <form className="certificate-form" ref={formRef} onSubmit={saveDocument}>
           <h3>{editingId ? 'Edit profile document' : 'Add a profile document'}</h3>
           <div className="form-grid">
             <label>
               Title
-              <input value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} maxLength={160} required />
+              <input ref={titleInputRef} value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} maxLength={160} required />
             </label>
             <label>
               Document URL
