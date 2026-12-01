@@ -645,13 +645,23 @@ function PublicProfile() {
       ])
 
       if (!active) return
-      const sectionEntryResult = await supabase
+      let sectionEntryResult = await supabase
         .from('profile_section_entries')
         .select('id, profile_id, section_key, custom_section_id, title, value, issuer_name, description, url, thumbnail_url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
         .eq('profile_id', profileData.id)
         .eq('is_public', true)
         .order('sort_order', { ascending: true })
         .order('created_at', { ascending: false })
+
+      if (sectionEntryResult.error?.code === '42703') {
+        sectionEntryResult = await supabase
+          .from('profile_section_entries')
+          .select('id, profile_id, section_key, custom_section_id, title, value, issuer_name, description, url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
+          .eq('profile_id', profileData.id)
+          .eq('is_public', true)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: false })
+      }
 
       if (!active) return
       if (certificateResult.error) {
@@ -1353,13 +1363,25 @@ function ProfileSectionEntries({ profile, section }) {
     }
     setLoadingList(true)
     setListError('')
-    const { data, error: loadError } = await supabase
+    let { data, error: loadError } = await supabase
       .from('profile_section_entries')
       .select('id, title, value, issuer_name, description, url, thumbnail_url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
       .eq('profile_id', profile.id)
       .eq('section_key', section.section_key)
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: false })
+
+    if (loadError?.code === '42703') {
+      const fallback = await supabase
+        .from('profile_section_entries')
+        .select('id, title, value, issuer_name, description, url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
+        .eq('profile_id', profile.id)
+        .eq('section_key', section.section_key)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false })
+      data = fallback.data
+      loadError = fallback.error
+    }
     setLoadingList(false)
     if (loadError) {
       setListError(loadError.message)
@@ -1441,9 +1463,15 @@ function ProfileSectionEntries({ profile, section }) {
       is_public: form.is_public,
       show_in_timeline: form.show_in_timeline,
     }
-    const result = editingId
+    let result = editingId
       ? await supabase.from('profile_section_entries').update(entryData).eq('id', editingId).eq('profile_id', profile.id)
       : await supabase.from('profile_section_entries').insert(entryData)
+    if (result.error?.code === '42703') {
+      const { thumbnail_url, ...entryDataWithoutPreview } = entryData
+      result = editingId
+        ? await supabase.from('profile_section_entries').update(entryDataWithoutPreview).eq('id', editingId).eq('profile_id', profile.id)
+        : await supabase.from('profile_section_entries').insert(entryDataWithoutPreview)
+    }
     setSaving(false)
     if (result.error) {
       setError(result.error.message)
