@@ -808,7 +808,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .public-profile-section { margin-top: 40px; padding-top: 28px; border-top: 1px solid #d0d5dd; }
 .public-profile-section h2 { margin: 0 0 18px; font-size: 24px; }
 .public-profile-entry-list { display: grid; gap: 12px; }
-.public-profile-entry { padding: 18px 20px; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; }
+.public-profile-entry { display: grid; grid-template-columns: 145px minmax(0, 1fr); align-items: start; gap: 16px; padding: 18px 20px; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; }
+.public-profile-entry.no-preview { grid-template-columns: minmax(0, 1fr); }
 .public-profile-entry h3 { margin: 0; font-size: 18px; }
 .public-profile-entry p { margin: 8px 0 0; color: #475467; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .public-profile-entry a { display: inline-block; margin-top: 12px; color: #175cd3; }
@@ -842,6 +843,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 @media (max-width: 540px) {
+ .public-profile-entry { grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 14px; }
+ .public-profile-entry .public-document { width: 110px; max-width: 110px; }
   .dashboard-page { width: calc(100% - 28px); padding-top: 28px; }
   .dashboard-header { align-items: flex-start; flex-direction: column; gap: 16px; }
   .dashboard-header-actions { flex-wrap: wrap; }

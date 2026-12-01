@@ -647,7 +647,7 @@ function PublicProfile() {
       if (!active) return
       const sectionEntryResult = await supabase
         .from('profile_section_entries')
-        .select('id, profile_id, section_key, custom_section_id, title, value, issuer_name, description, url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
+        .select('id, profile_id, section_key, custom_section_id, title, value, issuer_name, description, url, thumbnail_url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
         .eq('profile_id', profileData.id)
         .eq('is_public', true)
         .order('sort_order', { ascending: true })
@@ -703,7 +703,14 @@ function PublicProfile() {
       description: entry.value || entry.description,
       certificate_url: entry.url,
       verification_url: '',
-      certificate_documents: [],
+      certificate_documents: (isHttpUrl(entry.url) || isHttpUrl(entry.thumbnail_url)) ? [{
+        id: `section-entry-document-${entry.id}`,
+        label: entry.title,
+        url: entry.url,
+        thumbnail_url: entry.thumbnail_url,
+        is_public: entry.is_public,
+        sort_order: 0,
+      }] : [],
       section_title: sectionsById.get(entry.custom_section_id)?.title
         || BUILT_IN_PROFILE_SECTIONS.find((section) => section.section_key === entry.section_key)?.title,
     }))
@@ -794,7 +801,7 @@ function PublicTimelineSection({ section, entries, direction, setDirection }) {
             <h3 className="timeline-year">{year}</h3>
             {yearEntries.map((entry) => {
               const documents = (entry.certificate_documents || [])
-                .filter((document) => document.is_public && isHttpUrl(document.url))
+                .filter((document) => document.is_public && (isHttpUrl(document.url) || isHttpUrl(document.thumbnail_url)))
                 .sort((first, second) => first.sort_order - second.sort_order)
               const hasVerificationLink = isHttpUrl(entry.verification_url)
 
@@ -879,8 +886,21 @@ function PublicProfileEntriesSection({ section, entries }) {
     <section className="public-profile-section" aria-label={section.title}>
       <h2>{section.title}</h2>
       <div className="public-profile-entry-list">
-        {entries.map((entry) => (
-          <article className="public-profile-entry" key={entry.id}>
+        {entries.map((entry) => {
+          const hasPreview = isHttpUrl(entry.url) || isHttpUrl(entry.thumbnail_url)
+          return (
+          <article className={`public-profile-entry${hasPreview ? '' : ' no-preview'}`} key={entry.id}>
+            {hasPreview && (
+              <PublicDocument
+                document={{
+                  id: `preview-${entry.id}`,
+                  label: entry.title,
+                  title: entry.title,
+                  url: entry.url,
+                  thumbnail_url: entry.thumbnail_url,
+                }}
+              />
+            )}
             <div>
               <h3>{entry.title}</h3>
               {entry.value && <p>{entry.value}</p>}
@@ -899,7 +919,8 @@ function PublicProfileEntriesSection({ section, entries }) {
               )}
             </div>
           </article>
-        ))}
+          )
+        })}
       </div>
     </section>
   )
@@ -909,9 +930,8 @@ function PublicDocument({ document }) {
   const [imageFailed, setImageFailed] = useState(false)
   const thumbnailUrl = getDocumentThumbnail(document)
   const hasThumbnail = thumbnailUrl && !imageFailed
-
-  return (
-    <a className="public-document" href={document.url} target="_blank" rel="noopener noreferrer">
+  const previewContent = (
+    <>
       <span className="public-document-preview">
         {hasThumbnail ? (
           <img
@@ -926,9 +946,19 @@ function PublicDocument({ document }) {
       </span>
       <span className="public-document-caption">
         <span>{document.label || document.title || 'Document'}</span>
-        <span className="public-document-open">Open</span>
+        {isHttpUrl(document.url) && <span className="public-document-open">Open</span>}
       </span>
+    </>
+  )
+
+  return isHttpUrl(document.url) ? (
+    <a className="public-document" href={document.url} target="_blank" rel="noopener noreferrer">
+      {previewContent}
     </a>
+  ) : (
+    <div className="public-document" aria-label={document.label || document.title || 'Document'}>
+      {previewContent}
+    </div>
   )
 }
 
@@ -1293,6 +1323,7 @@ function createEmptyProfileSectionEntry() {
     issuer_name: '',
     description: '',
     url: '',
+    thumbnail_url: '',
     start_date: '',
     issue_date: '',
     expiry_date: '',
@@ -1324,7 +1355,7 @@ function ProfileSectionEntries({ profile, section }) {
     setListError('')
     const { data, error: loadError } = await supabase
       .from('profile_section_entries')
-      .select('id, title, value, issuer_name, description, url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
+      .select('id, title, value, issuer_name, description, url, thumbnail_url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
       .eq('profile_id', profile.id)
       .eq('section_key', section.section_key)
       .order('sort_order', { ascending: true })
@@ -1384,7 +1415,10 @@ function ProfileSectionEntries({ profile, section }) {
       setError('Enter the information for this label.')
       return
     }
-    if (form.url.trim() && !isHttpUrl(form.url.trim())) {
+    if (
+      (form.url.trim() && !isHttpUrl(form.url.trim()))
+      || (form.thumbnail_url.trim() && !isHttpUrl(form.thumbnail_url.trim()))
+    ) {
       setError('Links must start with http:// or https://.')
       return
     }
@@ -1399,6 +1433,7 @@ function ProfileSectionEntries({ profile, section }) {
       issuer_name: isPersonalInformation ? null : form.issuer_name.trim() || null,
       description: isPersonalInformation ? null : form.description.trim() || null,
       url: form.url.trim() || null,
+      thumbnail_url: form.thumbnail_url.trim() || null,
       start_date: isPersonalInformation ? null : form.start_date || null,
       issue_date: form.issue_date || null,
       expiry_date: isPersonalInformation ? null : form.expiry_date || null,
@@ -1493,7 +1528,19 @@ function ProfileSectionEntries({ profile, section }) {
                 </p>
                 {isHttpUrl(entry.url) && (
                   <div className="certificate-links">
-                    <a href={entry.url} target="_blank" rel="noopener noreferrer">Open link</a>
+                    {isHttpUrl(entry.thumbnail_url) ? (
+                      <div className="document-preview">
+                        <img
+                          src={entry.thumbnail_url}
+                          alt={entry.title}
+                          loading="lazy"
+                          onError={(event) => { event.currentTarget.hidden = true }}
+                        />
+                        <a href={entry.url} target="_blank" rel="noopener noreferrer">Open preview</a>
+                      </div>
+                    ) : (
+                      <a href={entry.url} target="_blank" rel="noopener noreferrer">Open link</a>
+                    )}
                   </div>
                 )}
               </div>
@@ -1577,12 +1624,25 @@ function ProfileSectionEntries({ profile, section }) {
               </label>
             )}
             <label>
-              Link (optional)
+              {section.section_type === 'professional_certifications'
+                ? 'Certificate or document URL (optional)'
+                : section.section_type === 'other_certifications'
+                  ? 'Certification or document URL (optional)'
+                  : 'Link (optional)'}
               <input
                 type="url"
                 value={form.url}
                 onChange={(event) => setForm((current) => ({ ...current, url: event.target.value }))}
                 placeholder="https://..."
+              />
+            </label>
+            <label>
+              Preview image URL (optional)
+              <input
+                type="url"
+                value={form.thumbnail_url}
+                onChange={(event) => setForm((current) => ({ ...current, thumbnail_url: event.target.value }))}
+                placeholder="https://.../certificate-preview.jpg"
               />
             </label>
             <label>

@@ -93,6 +93,7 @@ create table if not exists public.profile_section_entries (
   issuer_name text,
   description text,
   url text,
+  thumbnail_url text,
   start_date date,
   issue_date date,
   expiry_date date,
@@ -118,6 +119,9 @@ create table if not exists public.profile_section_entries (
     on delete cascade,
   constraint profile_section_entries_http_url check (
     url is null or url ~* '^https?://'
+  ),
+  constraint profile_section_entries_thumbnail_http_url check (
+    thumbnail_url is null or thumbnail_url ~* '^https?://'
   )
 );
 
