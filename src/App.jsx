@@ -18,6 +18,11 @@ const BUILT_IN_PROFILE_SECTIONS = [
   { section_key: 'other_certifications', section_type: 'other_certifications', title: 'Other Certifications' },
 ]
 
+function isMissingThumbnailColumnError(error) {
+  return error?.code === '42703'
+    || (error?.code === 'PGRST204' && error.message?.includes("'thumbnail_url'"))
+}
+
 function getOrderedProfileSections(sectionOrder, customSections = []) {
   const builtInSections = BUILT_IN_PROFILE_SECTIONS.map((section) => ({ ...section, id: section.section_key }))
   const customSectionList = customSections.map((section) => ({
@@ -653,7 +658,7 @@ function PublicProfile() {
         .order('sort_order', { ascending: true })
         .order('created_at', { ascending: false })
 
-      if (sectionEntryResult.error?.code === '42703') {
+      if (isMissingThumbnailColumnError(sectionEntryResult.error)) {
         sectionEntryResult = await supabase
           .from('profile_section_entries')
           .select('id, profile_id, section_key, custom_section_id, title, value, issuer_name, description, url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
@@ -1371,7 +1376,7 @@ function ProfileSectionEntries({ profile, section }) {
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: false })
 
-    if (loadError?.code === '42703') {
+    if (isMissingThumbnailColumnError(loadError)) {
       const fallback = await supabase
         .from('profile_section_entries')
         .select('id, title, value, issuer_name, description, url, start_date, issue_date, expiry_date, date_display, is_public, show_in_timeline, sort_order, created_at')
@@ -1466,7 +1471,7 @@ function ProfileSectionEntries({ profile, section }) {
     let result = editingId
       ? await supabase.from('profile_section_entries').update(entryData).eq('id', editingId).eq('profile_id', profile.id)
       : await supabase.from('profile_section_entries').insert(entryData)
-    if (result.error?.code === '42703') {
+    if (isMissingThumbnailColumnError(result.error)) {
       const { thumbnail_url, ...entryDataWithoutPreview } = entryData
       result = editingId
         ? await supabase.from('profile_section_entries').update(entryDataWithoutPreview).eq('id', editingId).eq('profile_id', profile.id)
