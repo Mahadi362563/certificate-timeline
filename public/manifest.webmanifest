@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Certificate Timeline",
+  "short_name": "Timeline",
+  "description": "Organize and share your certificates in a timeline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3efe6",
+  "theme_color": "#23281d",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
