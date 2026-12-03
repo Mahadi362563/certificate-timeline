@@ -780,6 +780,10 @@ function PublicProfile() {
 
 function PublicTimelineSection({ section, entries, direction, setDirection }) {
   const orderedEntries = [...entries].sort((first, second) => compareTimelineDates(first, second, direction))
+  const animationOrderById = new Map(orderedEntries.map((entry, index) => [
+    entry.id,
+    direction === 'newest' ? orderedEntries.length - index - 1 : index,
+  ]))
   const yearGroups = orderedEntries.reduce((groups, entry) => {
     const timelineDate = getCertificateTimelineDate(entry)
     const year = timelineDate ? timelineDate.slice(0, 4) : 'Undated'
@@ -823,7 +827,9 @@ function PublicTimelineSection({ section, entries, direction, setDirection }) {
               return (
                 <article className="timeline-row" key={entry.id}>
                   <div className="timeline-date">{formatCertificateTimelineDate(entry)}</div>
-                  <div className="timeline-rail" aria-hidden="true"><span /></div>
+                  <div className="timeline-rail" aria-hidden="true">
+                    <span style={{ animationDelay: `${animationOrderById.get(entry.id) * 320}ms` }} />
+                  </div>
                   <div className="timeline-card">
                     <div className="timeline-card-content">
                       <h4>{entry.title}</h4>
@@ -863,7 +869,11 @@ function PublicTimelineSection({ section, entries, direction, setDirection }) {
                     </div>
                     {documents.length > 0 && (
                       <div className="timeline-documents" aria-label="Shared certificate documents">
-                        {documents.map((document) => <PublicDocument key={document.id} document={document} />)}
+                        {documents.map((document, index) => (
+                          <div className="timeline-document-arrival" key={document.id} style={{ animationDelay: `${index * 160}ms` }}>
+                            <PublicDocument document={document} />
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -882,8 +892,8 @@ function PublicProfileDocumentsSection({ section, documents }) {
     <section className="public-profile-documents" aria-label={section.title}>
       <h2>{section.title}</h2>
       <div className="profile-document-list">
-        {documents.map((document) => (
-          <article className="profile-document" key={document.id}>
+        {documents.map((document, index) => (
+          <article className="profile-document" key={document.id} style={{ animationDelay: `${index * 160}ms` }}>
             <PublicDocument document={document} />
             <div>
               <h3>{document.title}</h3>
