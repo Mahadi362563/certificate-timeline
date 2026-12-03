@@ -69,10 +69,44 @@ function LoadingScreen({ message }) {
 function SignIn() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [mode, setMode] = useState('signin')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+
+  async function submitEmailPassword(event) {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    setMessage('')
+
+    const result = mode === 'signup'
+      ? await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}${import.meta.env.BASE_URL}dashboard`,
+        },
+      })
+      : await supabase.auth.signInWithPassword({ email, password })
+
+    if (result.error) {
+      setError(result.error.message)
+      setLoading(false)
+      return
+    }
+
+    if (mode === 'signup' && !result.data.session) {
+      setMessage('Account created. Check your email to confirm your address, then sign in.')
+      setPassword('')
+    }
+    setLoading(false)
+  }
 
   async function signInWithGoogle() {
     setLoading(true)
     setError('')
+    setMessage('')
 
     const { error: signInError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -111,12 +145,53 @@ function SignIn() {
             </p>
 
             {error && <p className="signin-error" role="alert">{error}</p>}
+            {message && <p className="signin-success" role="status">{message}</p>}
+            <form className="signin-email-form" onSubmit={submitEmailPassword}>
+              <label>
+                Email address
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Password
+                <input
+                  type="password"
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  minLength={mode === 'signup' ? 8 : undefined}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
+              </label>
+              {mode === 'signup' && <p className="signin-password-note">Use a unique password for this app, not your Gmail password. At least 8 characters.</p>}
+              <button className="signin-email-button" type="submit" disabled={loading}>
+                {loading ? 'Please wait…' : mode === 'signup' ? 'Create account with email' : 'Sign in with email'}
+              </button>
+              <button
+                className="signin-mode-toggle"
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setMode((current) => current === 'signup' ? 'signin' : 'signup')
+                  setError('')
+                  setMessage('')
+                }}
+              >
+                {mode === 'signup' ? 'Already have an account? Sign in' : 'New here? Create an account'}
+              </button>
+            </form>
+            <div className="signin-divider"><span>or</span></div>
             <button className="signin-google-button" type="button" onClick={signInWithGoogle} disabled={loading}>
               <span className="signin-google-mark" aria-hidden="true">G</span>
               <span>{loading ? 'Opening Google…' : 'Continue with Google'}</span>
               <span className="signin-button-arrow" aria-hidden="true">→</span>
             </button>
-            <p className="signin-secure-note">Secure sign-in with Google <span aria-hidden="true">·</span> No extra password to create</p>
+            <p className="signin-secure-note">Continue with Google or use your email and app password.</p>
 
             <div className="signin-promise">
               <span className="signin-promise-mark" aria-hidden="true">✓</span>
@@ -216,6 +291,12 @@ function Dashboard({ session, onSignOut }) {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [passwordFormOpen, setPasswordFormOpen] = useState(false)
+  const [accountPassword, setAccountPassword] = useState('')
+  const [confirmAccountPassword, setConfirmAccountPassword] = useState('')
+  const [passwordSaving, setPasswordSaving] = useState(false)
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordMessage, setPasswordMessage] = useState('')
 
   useEffect(() => {
     async function loadProfile() {
@@ -390,6 +471,30 @@ function Dashboard({ session, onSignOut }) {
     }
   }
 
+  async function saveAccountPassword(event) {
+    event.preventDefault()
+    setPasswordError('')
+    setPasswordMessage('')
+
+    if (accountPassword !== confirmAccountPassword) {
+      setPasswordError('The passwords do not match.')
+      return
+    }
+
+    setPasswordSaving(true)
+    const { error: updateError } = await supabase.auth.updateUser({ password: accountPassword })
+    setPasswordSaving(false)
+
+    if (updateError) {
+      setPasswordError(updateError.message)
+      return
+    }
+
+    setAccountPassword('')
+    setConfirmAccountPassword('')
+    setPasswordMessage('Password saved. You can now sign in with this email and password.')
+  }
+
   if (profile === undefined) {
     return <LoadingScreen message="Loading your profile…" />
   }
@@ -413,9 +518,56 @@ function Dashboard({ session, onSignOut }) {
               View public profile <span aria-hidden="true">↗</span>
             </a>
           )}
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              setPasswordFormOpen((open) => !open)
+              setPasswordError('')
+              setPasswordMessage('')
+            }}
+          >
+            {passwordFormOpen ? 'Cancel password change' : 'Set / change email password'}
+          </button>
           <button type="button" className="secondary-button" onClick={onSignOut}>Sign out</button>
         </div>
       </header>
+
+      {passwordFormOpen && (
+        <form className="account-password-card" onSubmit={saveAccountPassword}>
+          <div>
+            <h2>Set a password for your account</h2>
+            <p>This uses {session.user.email} and keeps your existing profile. Choose a unique password; do not use your Gmail password.</p>
+          </div>
+          <label>
+            New password
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={accountPassword}
+              onChange={(event) => setAccountPassword(event.target.value)}
+              required
+            />
+          </label>
+          <label>
+            Confirm password
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={confirmAccountPassword}
+              onChange={(event) => setConfirmAccountPassword(event.target.value)}
+              required
+            />
+          </label>
+          {passwordError && <p className="signin-error" role="alert">{passwordError}</p>}
+          {passwordMessage && <p className="signin-success" role="status">{passwordMessage}</p>}
+          <button className="primary-button" type="submit" disabled={passwordSaving}>
+            {passwordSaving ? 'Saving…' : 'Save password'}
+          </button>
+        </form>
+      )}
 
       <nav className="dashboard-nav" aria-label="Dashboard sections">
         <a href="#profile-settings">Profile settings</a>

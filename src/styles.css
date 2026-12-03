@@ -242,6 +242,102 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   color: #b42318;
 }
 
+.signin-success {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 14px;
+  padding: 10px 13px;
+  border: 1px solid #b7d8c6;
+  border-radius: 10px;
+  background: #f0faf4;
+  color: #24633d;
+}
+
+.signin-email-form {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 390px);
+}
+
+.signin-email-form label {
+  display: grid;
+  gap: 6px;
+  color: #47574f;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.signin-email-form input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid rgba(32, 63, 54, 0.2);
+  border-radius: 10px;
+  background: rgba(255, 253, 247, 0.8);
+  color: #23281d;
+  font: inherit;
+}
+
+.signin-password-note {
+  margin: -3px 0 0;
+  color: #7c8982;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.signin-email-button {
+  min-height: 50px;
+  padding: 10px 16px;
+  border: 1px solid #23281d;
+  border-radius: 11px;
+  background: #fffdf7;
+  color: #23281d;
+  font: inherit;
+  font-weight: 700;
+  transition: background 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+.signin-email-button:hover:not(:disabled) {
+  border-color: #9c4827;
+  background: #9c4827;
+  color: #fff;
+}
+
+.signin-email-button:disabled,
+.signin-mode-toggle:disabled { cursor: wait; opacity: 0.76; }
+
+.signin-mode-toggle {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #7c4a31;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.signin-mode-toggle:hover:not(:disabled) { color: #9c4827; text-decoration: underline; }
+
+.signin-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 390px);
+  margin: 18px 0;
+  color: #7c8982;
+  font-size: 12px;
+}
+
+.signin-divider::before,
+.signin-divider::after {
+  height: 1px;
+  flex: 1;
+  background: rgba(32, 63, 54, 0.14);
+  content: "";
+}
+
 .signin-google-button {
   display: flex;
   align-items: center;
@@ -594,6 +690,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .dashboard-nav a { flex: 0 0 auto; padding: 9px 13px; border-radius: 999px; color: #475467; font-size: 14px; font-weight: 700; text-decoration: none; }
 .dashboard-nav a:hover,
 .dashboard-nav a:focus-visible { background: #f2e7db; color: #9c4827; outline: none; }
+
+.account-password-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 0 22px;
+  padding: 22px;
+  border: 1px solid rgba(35, 40, 29, 0.11);
+  border-radius: 16px;
+  background: rgba(255, 253, 247, 0.94);
+}
+
+.account-password-card > div,
+.account-password-card > .signin-error,
+.account-password-card > .signin-success { grid-column: 1 / -1; }
+.account-password-card h2 { margin: 0; color: #23281d; font-size: 17px; }
+.account-password-card p:not(.signin-error):not(.signin-success) { margin: 7px 0 0; color: #62675b; line-height: 1.5; }
+.account-password-card label { display: grid; gap: 7px; color: #47574f; font-size: 13px; font-weight: 700; }
+.account-password-card input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid rgba(32, 63, 54, 0.2); border-radius: 9px; background: #fffdf7; color: #23281d; font: inherit; }
+.account-password-card .primary-button { justify-self: start; }
 
 .profile-card {
   width: 100%;
@@ -977,6 +1093,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .dashboard-header-actions { flex-wrap: wrap; }
   .dashboard-nav { top: 4px; margin-right: -2px; margin-left: -2px; }
   .dashboard-nav a { padding: 9px 11px; font-size: 13px; }
+  .account-password-card { grid-template-columns: 1fr; padding: 18px; }
+  .account-password-card > div,
+  .account-password-card > .signin-error,
+  .account-password-card > .signin-success { grid-column: auto; }
   .profile-card-heading { flex-direction: column; }
   .profile-form { grid-template-columns: 1fr; }
   .profile-form > .full-width-field,
