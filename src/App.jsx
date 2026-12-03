@@ -53,6 +53,19 @@ function getDashboardSectionId(section) {
   return `custom-section-${section.id}`
 }
 
+function LoadingScreen({ message }) {
+  return (
+    <main className="loading-screen" role="status" aria-live="polite">
+      <div className="loading-card">
+        <span className="loading-brand-mark" aria-hidden="true">CT</span>
+        <p className="loading-brand-name">certificate <strong>timeline</strong></p>
+        <div className="loading-indicator" aria-hidden="true"><span /></div>
+        <p className="loading-message">{message}</p>
+      </div>
+    </main>
+  )
+}
+
 function SignIn() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -185,7 +198,7 @@ function SignIn() {
 
 function ProtectedRoute({ session, children }) {
   if (session === null) return <Navigate to="/signin" replace />
-  if (session === undefined) return <main className="status-page">Loading…</main>
+  if (session === undefined) return <LoadingScreen message="Checking your session…" />
   return children
 }
 
@@ -378,7 +391,7 @@ function Dashboard({ session, onSignOut }) {
   }
 
   if (profile === undefined) {
-    return <main className="status-page">Loading your profile…</main>
+    return <LoadingScreen message="Loading your profile…" />
   }
 
   return (
@@ -696,7 +709,7 @@ function PublicProfile() {
     return () => { active = false }
   }, [slug])
 
-  if (loading) return <main className="public-status">Loading profile…</main>
+  if (loading) return <LoadingScreen message="Loading the timeline…" />
   if (error) return <main className="public-status" role="alert">{error}</main>
   if (!profile) {
     return (
@@ -2639,6 +2652,8 @@ export default function App() {
     await supabase.auth.signOut()
     navigate('/signin', { replace: true })
   }
+
+  if (session === undefined) return <LoadingScreen message="Getting things ready…" />
 
   return (
     <Routes>
