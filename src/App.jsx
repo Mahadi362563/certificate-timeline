@@ -747,7 +747,7 @@ function PublicProfile() {
           {profile.headline && <p className="public-headline">{profile.headline}</p>}
           {profile.bio && <p className="public-bio">{profile.bio}</p>}
         </div>
-        <Link className="public-profile-signin" to="/signin">Create your own profile</Link>
+        <Link className="public-profile-signin" to="/signin">Login / Create your Profile</Link>
       </header>
 
       {documentError && <p className="error" role="alert">{documentError}</p>}
