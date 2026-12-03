@@ -888,19 +888,197 @@ function PublicTimelineSection({ section, entries, direction, setDirection }) {
 }
 
 function PublicProfileDocumentsSection({ section, documents }) {
+  const viewportRef = useRef(null)
+  const trackRef = useRef(null)
+  const firstGroupRef = useRef(null)
+  const loopWidthRef = useRef(0)
+  const offsetRef = useRef(0)
+  const pauseReasonsRef = useRef({ manual: false, hover: false, focus: false, pointer: false })
+  const pausedRef = useRef(false)
+  const dragRef = useRef(null)
+  const suppressClickRef = useRef(false)
+  const [loopCopies, setLoopCopies] = useState(3)
+  const [isPaused, setIsPaused] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
+
+  function setPauseReason(reason, paused) {
+    pauseReasonsRef.current[reason] = paused
+    pausedRef.current = Object.values(pauseReasonsRef.current).some(Boolean)
+  }
+
+  function updateTrackPosition(offset) {
+    const loopWidth = loopWidthRef.current
+    const track = trackRef.current
+    if (!loopWidth || !track) return
+    offsetRef.current = ((offset % loopWidth) + loopWidth) % loopWidth
+    track.style.transform = `translate3d(${-loopWidth + offsetRef.current}px, 0, 0)`
+  }
+
+  useEffect(() => {
+    const updateMeasurements = () => {
+      const viewport = viewportRef.current
+      const track = trackRef.current
+      const firstGroup = firstGroupRef.current
+      if (!viewport || !track || !firstGroup) return
+
+      const trackGap = parseFloat(window.getComputedStyle(track).columnGap) || 0
+      const loopWidth = firstGroup.getBoundingClientRect().width + trackGap
+      if (!loopWidth) return
+
+      loopWidthRef.current = loopWidth
+      updateTrackPosition(offsetRef.current)
+      const requiredCopies = Math.max(3, Math.ceil(viewport.clientWidth / loopWidth) + 2)
+      setLoopCopies((current) => current === requiredCopies ? current : requiredCopies)
+    }
+
+    updateMeasurements()
+    const resizeObserver = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(updateMeasurements)
+    if (resizeObserver) {
+      if (viewportRef.current) resizeObserver.observe(viewportRef.current)
+      if (firstGroupRef.current) resizeObserver.observe(firstGroupRef.current)
+    } else {
+      window.addEventListener('resize', updateMeasurements)
+    }
+
+    return () => {
+      if (resizeObserver) resizeObserver.disconnect()
+      else window.removeEventListener('resize', updateMeasurements)
+    }
+  }, [documents.length])
+
+  useEffect(() => {
+    let frameId
+    let previousTime
+    const animate = (timestamp) => {
+      if (previousTime !== undefined && !pausedRef.current && document.visibilityState === 'visible') {
+        const elapsed = Math.min(timestamp - previousTime, 50)
+        updateTrackPosition(offsetRef.current + elapsed * 0.035)
+      }
+      previousTime = timestamp
+      frameId = window.requestAnimationFrame(animate)
+    }
+
+    frameId = window.requestAnimationFrame(animate)
+    return () => window.cancelAnimationFrame(frameId)
+  }, [])
+
+  useEffect(() => {
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    if (motionPreference.matches) {
+      setIsPaused(true)
+      setPauseReason('manual', true)
+    }
+  }, [])
+
+  function handlePointerDown(event) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    dragRef.current = {
+      pointerType: event.pointerType,
+      startX: event.clientX,
+      startY: event.clientY,
+      startOffset: offsetRef.current,
+      dragging: false,
+    }
+    setPauseReason('pointer', true)
+  }
+
+  function handlePointerMove(event) {
+    const drag = dragRef.current
+    if (!drag) return
+
+    const deltaX = event.clientX - drag.startX
+    const deltaY = event.clientY - drag.startY
+    if (!drag.dragging && Math.max(Math.abs(deltaX), Math.abs(deltaY)) < 8) return
+    if (!drag.dragging && Math.abs(deltaY) >= Math.abs(deltaX)) {
+      dragRef.current = null
+      setPauseReason('pointer', false)
+      return
+    }
+
+    if (!drag.dragging) {
+      drag.dragging = true
+      setIsDragging(true)
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+
+    suppressClickRef.current = true
+    updateTrackPosition(drag.startOffset + deltaX)
+    event.preventDefault()
+  }
+
+  function handlePointerUp(event) {
+    const drag = dragRef.current
+    if (!drag) return
+    if (drag.dragging && event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    dragRef.current = null
+    setIsDragging(false)
+    setPauseReason('pointer', false)
+    if (drag.pointerType === 'touch') setPauseReason('hover', false)
+    if (drag.dragging) {
+      window.setTimeout(() => { suppressClickRef.current = false }, 0)
+    }
+  }
+
+  function togglePaused() {
+    const nextPaused = !isPaused
+    setIsPaused(nextPaused)
+    setPauseReason('manual', nextPaused)
+  }
+
   return (
     <section className="public-profile-documents" aria-label={section.title}>
-      <h2>{section.title}</h2>
-      <div className="profile-document-list">
-        {documents.map((document, index) => (
-          <article className="profile-document" key={document.id} style={{ animationDelay: `${index * 160}ms` }}>
-            <PublicDocument document={document} />
-            <div>
-              <h3>{document.title}</h3>
-              {document.description && <p>{document.description}</p>}
+      <div className="profile-documents-heading">
+        <h2>{section.title}</h2>
+        <button className="document-motion-toggle" type="button" aria-pressed={isPaused} onClick={togglePaused}>
+          {isPaused ? 'Resume documents' : 'Pause documents'}
+        </button>
+      </div>
+      <div
+        className={`profile-document-list${isDragging ? ' is-dragging' : ''}`}
+        ref={viewportRef}
+        role="region"
+        aria-label={`${section.title} carousel`}
+        onPointerEnter={() => setPauseReason('hover', true)}
+        onPointerLeave={() => setPauseReason('hover', false)}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onFocusCapture={() => setPauseReason('focus', true)}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setPauseReason('focus', false)
+        }}
+        onClickCapture={(event) => {
+          if (!suppressClickRef.current) return
+          event.preventDefault()
+          event.stopPropagation()
+          suppressClickRef.current = false
+        }}
+      >
+        <div className="profile-document-track" ref={trackRef}>
+          {Array.from({ length: loopCopies }, (_, copyIndex) => (
+            <div
+              className="profile-document-group"
+              key={`document-group-${copyIndex}`}
+              ref={copyIndex === 0 ? firstGroupRef : undefined}
+              aria-hidden={copyIndex > 0}
+            >
+              {documents.map((document) => (
+                <article className="profile-document" key={`${copyIndex}-${document.id}`}>
+                  <PublicDocument document={document} decorative={copyIndex > 0} />
+                  <div>
+                    <h3>{document.title}</h3>
+                    {document.description && <p>{document.description}</p>}
+                  </div>
+                </article>
+              ))}
             </div>
-          </article>
-        ))}
+          ))}
+        </div>
       </div>
     </section>
   )
@@ -951,7 +1129,7 @@ function PublicProfileEntriesSection({ section, entries }) {
   )
 }
 
-function PublicDocument({ document }) {
+function PublicDocument({ document, decorative = false }) {
   const [imageFailed, setImageFailed] = useState(false)
   const thumbnailUrl = getDocumentThumbnail(document)
   const hasThumbnail = thumbnailUrl && !imageFailed
@@ -977,7 +1155,7 @@ function PublicDocument({ document }) {
   )
 
   return isHttpUrl(document.url) ? (
-    <a className="public-document" href={document.url} target="_blank" rel="noopener noreferrer">
+    <a className="public-document" href={document.url} target="_blank" rel="noopener noreferrer" tabIndex={decorative ? -1 : undefined}>
       {previewContent}
     </a>
   ) : (
