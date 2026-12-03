@@ -595,7 +595,7 @@ function addCredentialFields(certificate) {
   }
 }
 
-function PublicProfile() {
+function PublicProfile({ session }) {
   const { slug } = useParams()
   const [profile, setProfile] = useState(null)
   const [certificates, setCertificates] = useState([])
@@ -760,7 +760,11 @@ function PublicProfile() {
           {profile.headline && <p className="public-headline">{profile.headline}</p>}
           {profile.bio && <p className="public-bio">{profile.bio}</p>}
         </div>
-        <Link className="public-profile-signin" to="/signin">Login / Create your Profile</Link>
+        {session?.user?.id === profile.id ? (
+          <Link className="public-profile-signin" to="/dashboard">Home</Link>
+        ) : (
+          <Link className="public-profile-signin" to="/signin">Login / Create your Profile</Link>
+        )}
       </header>
 
       {documentError && <p className="error" role="alert">{documentError}</p>}
@@ -2666,7 +2670,7 @@ export default function App() {
           </ProtectedRoute>
         }
       />
-      <Route path="/u/:slug" element={<PublicProfile />} />
+      <Route path="/u/:slug" element={<PublicProfile session={session} />} />
       <Route path="*" element={<Navigate to={session ? '/dashboard' : '/signin'} replace />} />
     </Routes>
   )
