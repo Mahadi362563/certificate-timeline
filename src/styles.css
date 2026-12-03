@@ -834,8 +834,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .public-profile-documents { margin-top: 40px; padding: 28px 0 0; border-top: 1px solid rgba(35, 40, 29, 0.12); }
 .profile-documents-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; }
 .public-profile-documents h2 { margin: 0; font-family: "Iowan Old Style", "Baskerville", "Times New Roman", serif; font-size: clamp(26px, 4vw, 34px); font-weight: 500; }
-.document-motion-toggle { flex: 0 0 auto; border: 1px solid rgba(35, 40, 29, 0.18); border-radius: 999px; padding: 8px 13px; background: #fffdf7; color: #23281d; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.document-motion-toggle:hover { border-color: #9c4827; color: #9c4827; }
+.document-mode-controls { display: inline-flex; flex: 0 0 auto; gap: 3px; padding: 3px; border: 1px solid rgba(35, 40, 29, 0.16); border-radius: 999px; background: #fffdf7; }
+.document-mode-button { display: grid; min-width: 38px; min-height: 34px; place-items: center; border: 0; border-radius: 999px; padding: 6px 11px; background: transparent; color: #475467; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.document-mode-button:hover { color: #9c4827; }
+.document-mode-button.is-active { background: #23281d; color: #fffaf0; }
+.document-play-button { width: 36px; padding: 6px; }
+.document-play-button svg { display: block; width: 17px; height: 17px; fill: currentColor; }
 .public-profile-section { margin-top: 40px; padding-top: 28px; border-top: 1px solid rgba(35, 40, 29, 0.12); }
 .public-profile-section h2 { margin: 0 0 18px; font-family: "Iowan Old Style", "Baskerville", "Times New Roman", serif; font-size: clamp(26px, 4vw, 34px); font-weight: 500; }
 .public-profile-entry-list { display: grid; gap: 12px; }
@@ -844,11 +848,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .public-profile-entry h3 { margin: 0; font-size: 18px; }
 .public-profile-entry p { margin: 8px 0 0; color: #475467; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .public-profile-entry a { display: inline-block; margin-top: 12px; color: #175cd3; }
-.profile-document-list { width: 100%; overflow: hidden; cursor: grab; touch-action: pan-y; user-select: none; }
-.profile-document-list.is-dragging { cursor: grabbing; }
+.profile-document-list-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.profile-document-list-carousel { width: 100%; overflow: hidden; cursor: grab; touch-action: pan-y; user-select: none; }
+.profile-document-list-carousel.is-dragging { cursor: grabbing; }
 .profile-document-track { display: flex; width: max-content; gap: 20px; will-change: transform; }
 .profile-document-group { display: flex; flex: 0 0 auto; gap: 16px; }
 .profile-document { display: grid; grid-template-columns: 110px minmax(0, 1fr); flex: 0 0 min(82vw, 320px); align-items: start; gap: 12px; width: min(82vw, 320px); min-width: 0; padding: 12px; border: 1px solid rgba(35, 40, 29, 0.1); border-radius: 12px; background: rgba(255, 253, 247, 0.94); box-shadow: 0 8px 24px rgba(35, 40, 29, 0.05); }
+.profile-document-list-all .profile-document { width: auto; flex: initial; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .profile-document .public-document { width: 110px; max-width: 110px; }
 .profile-document h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .profile-document p { margin: 6px 0 0; color: #667085; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }

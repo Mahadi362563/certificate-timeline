@@ -893,12 +893,12 @@ function PublicProfileDocumentsSection({ section, documents }) {
   const firstGroupRef = useRef(null)
   const loopWidthRef = useRef(0)
   const offsetRef = useRef(0)
-  const pauseReasonsRef = useRef({ manual: false, hover: false, focus: false, pointer: false })
+  const pauseReasonsRef = useRef({ hover: false, focus: false, pointer: false })
   const pausedRef = useRef(false)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
   const [loopCopies, setLoopCopies] = useState(3)
-  const [isPaused, setIsPaused] = useState(false)
+  const [displayMode, setDisplayMode] = useState('play')
   const [isDragging, setIsDragging] = useState(false)
 
   function setPauseReason(reason, paused) {
@@ -915,6 +915,8 @@ function PublicProfileDocumentsSection({ section, documents }) {
   }
 
   useEffect(() => {
+    if (displayMode !== 'play') return undefined
+
     const updateMeasurements = () => {
       const viewport = viewportRef.current
       const track = trackRef.current
@@ -946,9 +948,11 @@ function PublicProfileDocumentsSection({ section, documents }) {
       if (resizeObserver) resizeObserver.disconnect()
       else window.removeEventListener('resize', updateMeasurements)
     }
-  }, [documents.length])
+  }, [documents.length, displayMode])
 
   useEffect(() => {
+    if (displayMode !== 'play') return undefined
+
     let frameId
     let previousTime
     const animate = (timestamp) => {
@@ -962,13 +966,12 @@ function PublicProfileDocumentsSection({ section, documents }) {
 
     frameId = window.requestAnimationFrame(animate)
     return () => window.cancelAnimationFrame(frameId)
-  }, [])
+  }, [displayMode])
 
   useEffect(() => {
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
     if (motionPreference.matches) {
-      setIsPaused(true)
-      setPauseReason('manual', true)
+      setDisplayMode('all')
     }
   }, [])
 
@@ -1023,64 +1026,99 @@ function PublicProfileDocumentsSection({ section, documents }) {
     }
   }
 
-  function togglePaused() {
-    const nextPaused = !isPaused
-    setIsPaused(nextPaused)
-    setPauseReason('manual', nextPaused)
+  function changeDisplayMode(mode) {
+    pauseReasonsRef.current = { hover: false, focus: false, pointer: false }
+    pausedRef.current = false
+    setDisplayMode(mode)
   }
 
   return (
     <section className="public-profile-documents" aria-label={section.title}>
       <div className="profile-documents-heading">
         <h2>{section.title}</h2>
-        <button className="document-motion-toggle" type="button" aria-pressed={isPaused} onClick={togglePaused}>
-          {isPaused ? 'Resume documents' : 'Pause documents'}
-        </button>
-      </div>
-      <div
-        className={`profile-document-list${isDragging ? ' is-dragging' : ''}`}
-        ref={viewportRef}
-        role="region"
-        aria-label={`${section.title} carousel`}
-        onPointerEnter={() => setPauseReason('hover', true)}
-        onPointerLeave={() => setPauseReason('hover', false)}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onFocusCapture={() => setPauseReason('focus', true)}
-        onBlurCapture={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setPauseReason('focus', false)
-        }}
-        onClickCapture={(event) => {
-          if (!suppressClickRef.current) return
-          event.preventDefault()
-          event.stopPropagation()
-          suppressClickRef.current = false
-        }}
-      >
-        <div className="profile-document-track" ref={trackRef}>
-          {Array.from({ length: loopCopies }, (_, copyIndex) => (
-            <div
-              className="profile-document-group"
-              key={`document-group-${copyIndex}`}
-              ref={copyIndex === 0 ? firstGroupRef : undefined}
-              aria-hidden={copyIndex > 0}
-            >
-              {documents.map((document) => (
-                <article className="profile-document" key={`${copyIndex}-${document.id}`}>
-                  <PublicDocument document={document} decorative={copyIndex > 0} />
-                  <div>
-                    <h3>{document.title}</h3>
-                    {document.description && <p>{document.description}</p>}
-                  </div>
-                </article>
-              ))}
-            </div>
-          ))}
+        <div className="document-mode-controls" role="group" aria-label="Document display mode">
+          <button
+            className={`document-mode-button${displayMode === 'all' ? ' is-active' : ''}`}
+            type="button"
+            aria-pressed={displayMode === 'all'}
+            onClick={() => changeDisplayMode('all')}
+          >
+            All
+          </button>
+          <button
+            className={`document-mode-button document-play-button${displayMode === 'play' ? ' is-active' : ''}`}
+            type="button"
+            aria-label="Play document carousel"
+            title="Play document carousel"
+            aria-pressed={displayMode === 'play'}
+            onClick={() => changeDisplayMode('play')}
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+              <path d="M6.5 4.5v11l9-5.5z" />
+            </svg>
+          </button>
         </div>
       </div>
+      {displayMode === 'all' ? (
+        <div className="profile-document-list profile-document-list-all">
+          {documents.map((document) => <ProfileDocumentCard key={document.id} document={document} />)}
+        </div>
+      ) : (
+        <div
+          className={`profile-document-list profile-document-list-carousel${isDragging ? ' is-dragging' : ''}`}
+          ref={viewportRef}
+          role="region"
+          aria-label={`${section.title} carousel`}
+          onPointerEnter={() => setPauseReason('hover', true)}
+          onPointerLeave={() => setPauseReason('hover', false)}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onFocusCapture={() => setPauseReason('focus', true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setPauseReason('focus', false)
+          }}
+          onClickCapture={(event) => {
+            if (!suppressClickRef.current) return
+            event.preventDefault()
+            event.stopPropagation()
+            suppressClickRef.current = false
+          }}
+        >
+          <div className="profile-document-track" ref={trackRef}>
+            {Array.from({ length: loopCopies }, (_, copyIndex) => (
+              <div
+                className="profile-document-group"
+                key={`document-group-${copyIndex}`}
+                ref={copyIndex === 0 ? firstGroupRef : undefined}
+                aria-hidden={copyIndex > 0}
+              >
+                {documents.map((document) => (
+                  <ProfileDocumentCard
+                    key={`${copyIndex}-${document.id}`}
+                    document={document}
+                    decorative={copyIndex > 0}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
+  )
+}
+
+function ProfileDocumentCard({ document, decorative = false }) {
+  return (
+    <article className="profile-document">
+      <PublicDocument document={document} decorative={decorative} />
+      <div>
+        <h3>{document.title}</h3>
+        {document.description && <p>{document.description}</p>}
+      </div>
+    </article>
   )
 }
 
